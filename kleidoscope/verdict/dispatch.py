@@ -32,6 +32,46 @@ def resolve_binary_path(cmd):
     return shutil.which(exe)
 
 
+def resolve_binary_path_android(cmd):
+    """Resolves cmd[0] to an on-device path via `adb shell which`, then pulls
+    it to a local temp file so scan_binary_for_markers can read it the same
+    way as the local-execution path. Caller owns the returned temp file and
+    should os.unlink() it when done. Returns None on any failure — never
+    guesses a path. Not live-tested (no Android device connected during this
+    build — see docs/m0_verification.md).
+    """
+    import subprocess
+    import tempfile
+
+    if not cmd:
+        return None
+    adb = shutil.which("adb")
+    if not adb:
+        return None
+
+    exe = cmd[0]
+    try:
+        which_out = subprocess.run([adb, "shell", "which", exe], capture_output=True, text=True, timeout=10)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+
+    remote_path = (which_out.stdout or "").strip()
+    if not remote_path:
+        remote_path = exe if exe.startswith("/") else None
+    if not remote_path:
+        return None
+
+    tmp = tempfile.NamedTemporaryFile(prefix="kleidoscope-android-bin-", delete=False)
+    tmp.close()
+    try:
+        pulled = subprocess.run([adb, "pull", remote_path, tmp.name], capture_output=True, text=True, timeout=30)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    if pulled.returncode != 0:
+        return None
+    return tmp.name
+
+
 def scan_binary_for_markers(binary_path):
     """Returns (found: bool|None, matched: list[str]).
     None means the binary couldn't be read — never reported as "absent".

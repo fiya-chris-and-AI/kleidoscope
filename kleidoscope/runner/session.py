@@ -14,6 +14,7 @@ from kleidoscope.verdict.dispatch import (
     determine_verdict,
     has_log_signature,
     resolve_binary_path,
+    resolve_binary_path_android,
     scan_binary_for_markers,
 )
 
@@ -89,8 +90,13 @@ def run_session(preset, device, user_cmd, runs=3, timeout=120, on_progress=None)
 
     parse_fn = parse_from_outcome  # generic commands degrade to all-None fields, never crash
 
-    binary_path = resolve_binary_path(cmd)
-    binary_has_marker, _matched = scan_binary_for_markers(binary_path)
+    pulled_binary_path = None
+    if device == "android":
+        pulled_binary_path = resolve_binary_path_android(cmd)
+        binary_has_marker, _matched = scan_binary_for_markers(pulled_binary_path)
+    else:
+        binary_path = resolve_binary_path(cmd)
+        binary_has_marker, _matched = scan_binary_for_markers(binary_path)
 
     energy_mod = _pick_energy_module(device)
 
@@ -105,10 +111,10 @@ def run_session(preset, device, user_cmd, runs=3, timeout=120, on_progress=None)
                 on_progress(label, i, total, is_warmup)
             if energy_mod:
                 outcome, joules, reason = energy_mod.measure_energy_j(
-                    lambda: run_once(cmd, env_overrides, timeout=timeout)
+                    lambda: run_once(cmd, env_overrides, timeout=timeout, device=device)
                 )
             else:
-                outcome = run_once(cmd, env_overrides, timeout=timeout)
+                outcome = run_once(cmd, env_overrides, timeout=timeout, device=device)
                 joules, reason = None, "keine Energie-Sampler-Implementierung fuer diese Plattform"
             if not is_warmup:
                 outcomes.append(outcome)
@@ -151,6 +157,14 @@ def run_session(preset, device, user_cmd, runs=3, timeout=120, on_progress=None)
         "counted_tokens": counted_tokens,
         "runtime_reported_tokens": runtime_tokens,
     }
+
+    if pulled_binary_path:
+        import os
+
+        try:
+            os.unlink(pulled_binary_path)
+        except OSError:
+            pass
 
     return build_report_data(
         fingerprint, verdict, contradictions, variants_summary, sanity, fix_line=fix_line, cmd=cmd
