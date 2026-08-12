@@ -133,11 +133,23 @@ that trust the first time it smooths over a contradiction.
 ## Reference results
 
 Checked-in reports from real devices — every number in this table traces
-back to a committed report file, not a claim.
+back to a committed report file, not a claim. All runs use the demo model
+(`Llama-3.2-3B-Instruct-Q4_0.gguf`) and the fixed demo prompt.
 
-| Device | ISA highlight | Report |
-|---|---|---|
-| _pending — see F9 in project_brief.md_ | | |
+| Device | ISA highlight | Verdikt | Decode ms/Tok (ohne / mit KleidiAI-Umschalter) | Report |
+|---|---|---|---|---|
+| Apple M4 (macOS) | `FEAT_SME2=1`, SVL=64B | verfuegbar, aber ungenutzt | 87.906 / 80.806 | [results/apple-m4.md](results/apple-m4.md) · [.json](results/apple-m4.json) |
+| Android (ohne SME2) | pending — needs a connected device | | | |
+| Neoverse N1 (Hetzner CAX, optional) | pending — nice-to-have, not v1 | | | |
+
+The Apple M4 run above shows **no contradiction** between the three
+dispatch-verification evidence sources — the binary-scan result
+(no KleidiAI marker) and the A/B decode-time difference (both variants
+land within measurement noise of each other, ~8%) agree with each other.
+This is a materially cleaner result than the parser's own validation runs
+against a 260K-parameter test model, where multi-millisecond timings were
+dominated by noise large enough to trigger a flagged contradiction — worth
+knowing if you see one on a very small/fast model: it's expected, not a bug.
 
 ## Architecture
 

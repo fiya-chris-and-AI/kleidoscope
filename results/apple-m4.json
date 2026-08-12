@@ -1,0 +1,63 @@
+{
+  "device": {
+    "label": "Apple M4",
+    "platform": "macos",
+    "features": {
+      "SME": true,
+      "SME2": true,
+      "SME2p1": false,
+      "I8MM": true,
+      "DotProd": true,
+      "BF16": true,
+      "FP16": true
+    },
+    "extra": {
+      "sme_max_svl_b": 64
+    },
+    "source": "sysctl"
+  },
+  "command": [
+    "llama-cli",
+    "-m",
+    ".models/Llama-3.2-3B-Instruct-Q4_0.gguf",
+    "-p",
+    "Explain in a few sentences what makes Arm's CPU architecture different from x86.",
+    "-n",
+    "200",
+    "-ngl",
+    "0",
+    "--no-warmup",
+    "--single-turn",
+    "--simple-io",
+    "--perf",
+    "-lv",
+    "3"
+  ],
+  "verdict": "verfuegbar, aber ungenutzt",
+  "contradictions": [],
+  "variants": {
+    "ohne KleidiAI-Umschalter (GGML_KLEIDIAI_SME=0)": {
+      "prefill_ms_per_token": 30.7775,
+      "decode_ms_per_token": 87.90607784431137,
+      "decode_tokens_per_s": 11.37577769959296,
+      "energy_j_total_per_run": null,
+      "j_per_token_total": null,
+      "energy_unavailable_reason": "nicht verfuegbar (kein sudo — vorher `sudo -v` ausfuehren)"
+    },
+    "mit KleidiAI-Umschalter (GGML_KLEIDIAI_SME=1)": {
+      "prefill_ms_per_token": 24.096858974358973,
+      "decode_ms_per_token": 80.80615384615385,
+      "decode_tokens_per_s": 12.375295103190922,
+      "energy_j_total_per_run": null,
+      "j_per_token_total": null,
+      "energy_unavailable_reason": "nicht verfuegbar (kein sudo — vorher `sudo -v` ausfuehren)"
+    }
+  },
+  "sanity": {
+    "planned_runs": 6,
+    "measured_runs": 6,
+    "counted_tokens": 932,
+    "runtime_reported_tokens": 932
+  },
+  "fix_line": "llama.cpp mit `-DGGML_CPU_KLEIDIAI=ON` neu bauen (cmake) oder eine Distribution installieren, die KleidiAI-Microkernel einkompiliert."
+}
