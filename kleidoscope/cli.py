@@ -11,7 +11,10 @@ import sys
 
 from kleidoscope.probe import probe, FEATURE_NAMES
 
-NO_COLOR = "NO_COLOR" in os.environ
+# Respect the explicit NO_COLOR convention, and also auto-disable color when
+# stdout isn't a terminal (piped/redirected) — matches hyperfine/perf stat,
+# the reference tools this project's Design Language section cites.
+NO_COLOR = "NO_COLOR" in os.environ or not sys.stdout.isatty()
 
 _GREEN = "" if NO_COLOR else "\033[32m"
 _YELLOW = "" if NO_COLOR else "\033[33m"
@@ -76,7 +79,11 @@ def build_parser():
 def main(argv=None):
     parser = build_parser()
     args = parser.parse_args(argv)
-    return args.func(args)
+    try:
+        return args.func(args)
+    except KeyboardInterrupt:
+        print("\nAbgebrochen.", file=sys.stderr)
+        return 130
 
 
 if __name__ == "__main__":

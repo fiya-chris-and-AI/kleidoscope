@@ -41,8 +41,18 @@ def _avg(values):
     return sum(values) / len(values) if values else None
 
 
+def _first_failure_reason(outcomes):
+    for o in outcomes:
+        if not o.ok:
+            tail = (o.stderr or "").strip().splitlines()
+            detail = tail[-1] if tail else f"Exit-Code {o.returncode}"
+            return detail
+    return None
+
+
 def _summarize_variant(outcomes, energy_list, parse_fn):
     parsed_list = [parse_fn(o) for o in outcomes]
+    failed_runs = sum(1 for o in outcomes if not o.ok)
 
     avg_prefill_ms = _avg([p["prefill_ms"] for p in parsed_list])
     avg_prefill_tok = _avg([p["prefill_tokens"] for p in parsed_list])
@@ -72,6 +82,9 @@ def _summarize_variant(outcomes, energy_list, parse_fn):
         "energy_j_total_per_run": avg_energy_j,
         "j_per_token_total": j_per_token_total,
         "energy_unavailable_reason": energy_reason,
+        "failed_runs": failed_runs,
+        "total_runs": len(outcomes),
+        "failure_reason": _first_failure_reason(outcomes) if failed_runs else None,
     }
 
 
@@ -144,7 +157,11 @@ def run_session(preset, device, user_cmd, runs=3, timeout=120, on_progress=None)
     measured_runs = sum(len(v) for v in variant_outcomes.values())
     counted_tokens = 0
     runtime_tokens = 0
+    failed_runs_total = 0
     for label, _ in ENV_MATRIX:
+        for o in variant_outcomes[label]:
+            if not o.ok:
+                failed_runs_total += 1
         for p in (parse_fn(o) for o in variant_outcomes[label]):
             if p.get("prefill_tokens") is not None and p.get("decode_tokens") is not None:
                 counted_tokens += p["prefill_tokens"] + p["decode_tokens"]
@@ -154,6 +171,7 @@ def run_session(preset, device, user_cmd, runs=3, timeout=120, on_progress=None)
     sanity = {
         "planned_runs": planned_runs,
         "measured_runs": measured_runs,
+        "failed_runs": failed_runs_total,
         "counted_tokens": counted_tokens,
         "runtime_reported_tokens": runtime_tokens,
     }

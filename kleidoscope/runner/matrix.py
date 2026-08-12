@@ -25,6 +25,15 @@ class RunOutcome:
         self.stderr = stderr
         self.timed_out = timed_out
 
+    @property
+    def ok(self):
+        """False for anything that isn't a clean, complete exit — a failed run
+        must never be silently treated as a legitimate zero-token measurement.
+        See Examiner findings on the Sanity-Row previously reporting "OK" for
+        runs that never executed at all.
+        """
+        return self.returncode == 0 and not self.timed_out
+
 
 def run_once(cmd, env_overrides, timeout=None, device=None):
     if device == "android":
@@ -34,7 +43,9 @@ def run_once(cmd, env_overrides, timeout=None, device=None):
     env.update(env_overrides)
     start = time.perf_counter()
     try:
-        proc = subprocess.run(cmd, env=env, capture_output=True, text=True, timeout=timeout)
+        proc = subprocess.run(
+            cmd, env=env, capture_output=True, text=True, timeout=timeout, errors="replace"
+        )
         wall_s = time.perf_counter() - start
         return RunOutcome(wall_s, proc.returncode, proc.stdout, proc.stderr)
     except subprocess.TimeoutExpired as exc:
@@ -42,8 +53,11 @@ def run_once(cmd, env_overrides, timeout=None, device=None):
         stdout = exc.stdout.decode(errors="replace") if isinstance(exc.stdout, bytes) else (exc.stdout or "")
         stderr = exc.stderr.decode(errors="replace") if isinstance(exc.stderr, bytes) else (exc.stderr or "")
         return RunOutcome(wall_s, None, stdout, stderr + f"\n[Timeout nach {timeout}s]", timed_out=True)
-    except FileNotFoundError as exc:
-        return RunOutcome(0.0, None, "", f"[Kommando nicht gefunden: {exc}]")
+    except OSError as exc:
+        # Covers FileNotFoundError (no such command), PermissionError (not
+        # executable), and any other launch-time OS failure — none of these
+        # are a valid zero-token measurement, all must degrade visibly.
+        return RunOutcome(0.0, None, "", f"[Kommando konnte nicht gestartet werden: {exc}]")
 
 
 def _run_once_android(cmd, env_overrides, timeout=None):
@@ -65,7 +79,7 @@ def _run_once_android(cmd, env_overrides, timeout=None):
     start = time.perf_counter()
     try:
         proc = subprocess.run(
-            [adb, "shell", shell_line], capture_output=True, text=True, timeout=timeout
+            [adb, "shell", shell_line], capture_output=True, text=True, timeout=timeout, errors="replace"
         )
         wall_s = time.perf_counter() - start
         return RunOutcome(wall_s, proc.returncode, proc.stdout, proc.stderr)

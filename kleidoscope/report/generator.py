@@ -58,6 +58,20 @@ def render_markdown(data):
         lines.append(f"- **Kommando:** `{' '.join(data['command'])}`")
     lines.append("")
 
+    sanity = data["sanity"]
+    if sanity.get("failed_runs"):
+        lines.append(
+            f"## ⚠️ ACHTUNG: {sanity['failed_runs']} von {sanity['planned_runs']} "
+            "Messlaeufen sind fehlgeschlagen"
+        )
+        lines.append("")
+        lines.append(
+            "Das gemessene Kommando ist nicht in jedem Lauf erfolgreich durchgelaufen. "
+            "Verdikt und Zahlen unten beruhen entsprechend NICHT auf vollstaendigen Messungen — "
+            "siehe die Fehlerdetails je Variante unter A/B-Messung und die Sanity-Row."
+        )
+        lines.append("")
+
     lines.append("## ISA-Fingerabdruck")
     lines.append("")
     lines.append("| Feature | Verfuegbar |")
@@ -105,14 +119,21 @@ def render_markdown(data):
     for label, v in data["variants"].items():
         if v.get("energy_unavailable_reason"):
             lines.append(f"- **{label}:** Energie nicht verfuegbar ({v['energy_unavailable_reason']})")
+        if v.get("failed_runs"):
+            lines.append(
+                f"- **{label}:** {v['failed_runs']} von {v['total_runs']} Laeufen fehlgeschlagen "
+                f"— letzter Fehler: {v.get('failure_reason') or 'unbekannt'}"
+            )
     lines.append("")
 
     lines.append("## Sanity-Row")
     lines.append("")
     s = data["sanity"]
-    runs_ok = "OK" if s["planned_runs"] == s["measured_runs"] else "Abweichung"
-    tok_ok = "OK" if s["counted_tokens"] == s["runtime_reported_tokens"] else "Abweichung"
+    runs_ok = "OK" if (s["planned_runs"] == s["measured_runs"] and not s.get("failed_runs")) else "Abweichung"
+    tok_ok = "OK" if (s["counted_tokens"] == s["runtime_reported_tokens"] and not s.get("failed_runs")) else "Abweichung"
     lines.append(f"- Geplante Laeufe: {s['planned_runs']} | Gemessene Laeufe: {s['measured_runs']} | {runs_ok}")
+    if s.get("failed_runs"):
+        lines.append(f"- Davon fehlgeschlagen: {s['failed_runs']} (siehe A/B-Messung fuer Details je Variante)")
     lines.append(
         f"- Gezaehlte Token (Kleidoscope, Prefill+Decode): {s['counted_tokens']} "
         f"| Runtime-gemeldete Token: {s['runtime_reported_tokens']} | {tok_ok}"
