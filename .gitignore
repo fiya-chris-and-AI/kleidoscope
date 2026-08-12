@@ -1,5 +1,6 @@
 __pycache__/
 *.pyc
 .testdata/
+.models/
 kleidoscope-report.md
 kleidoscope-report.json
