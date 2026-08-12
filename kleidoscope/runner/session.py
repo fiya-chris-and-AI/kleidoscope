@@ -3,6 +3,7 @@ dispatch verification -> A/B matrix (with energy sampling where available) ->
 report data assembly. This is the module the CLI's `run` subcommand calls.
 """
 import platform
+import random
 
 from kleidoscope.probe import probe
 from kleidoscope.runner.llama_parse import parse_from_outcome
@@ -184,27 +185,44 @@ def run_session(preset, device, user_cmd, runs=1, timeout=180, on_progress=None)
 
     energy_mod = _pick_energy_module(device)
 
-    variant_outcomes = {}
-    variant_energy = {}
-    for label, env_overrides in ENV_MATRIX:
-        outcomes, energies = [], []
-        total = runs + 1
-        for i in range(total):
-            is_warmup = i == 0
+    def _do_one_run(env_overrides):
+        if energy_mod:
+            return energy_mod.measure_energy_j(
+                lambda: run_once(cmd, env_overrides, timeout=timeout, device=device)
+            )
+        outcome = run_once(cmd, env_overrides, timeout=timeout, device=device)
+        return outcome, None, "keine Energie-Sampler-Implementierung fuer diese Plattform"
+
+    variant_outcomes = {label: [] for label, _ in ENV_MATRIX}
+    variant_energy = {label: [] for label, _ in ENV_MATRIX}
+
+    # Warmup once per variant, interleaved (order doesn't carry a systematic
+    # confound risk here since these runs are discarded either way).
+    warmup_order = list(ENV_MATRIX)
+    random.shuffle(warmup_order)
+    for i, (label, env_overrides) in enumerate(warmup_order):
+        if on_progress:
+            on_progress(label, i, runs + 1, True)
+        _do_one_run(env_overrides)
+
+    # Measured runs: interleaved AND per-round randomized order — running
+    # every "ohne" measurement as one block followed by every "mit" block
+    # confounds the comparison with anything that drifts over time (thermal
+    # ramp, background load creeping up during a multi-minute --full run):
+    # whichever variant runs second inherits that drift systematically, not
+    # randomly. Alternating per round, with the pair order re-randomized
+    # each round rather than fixed A-B-A-B, also guards against periodic
+    # effects (e.g. an OS timer that happens to align with a fixed cadence).
+    # See project_brief.md Todesursachen-Status / revision_log.md Round 3.
+    for round_i in range(runs):
+        round_order = list(ENV_MATRIX)
+        random.shuffle(round_order)
+        for label, env_overrides in round_order:
             if on_progress:
-                on_progress(label, i, total, is_warmup)
-            if energy_mod:
-                outcome, joules, reason = energy_mod.measure_energy_j(
-                    lambda: run_once(cmd, env_overrides, timeout=timeout, device=device)
-                )
-            else:
-                outcome = run_once(cmd, env_overrides, timeout=timeout, device=device)
-                joules, reason = None, "keine Energie-Sampler-Implementierung fuer diese Plattform"
-            if not is_warmup:
-                outcomes.append(outcome)
-                energies.append((joules, reason))
-        variant_outcomes[label] = outcomes
-        variant_energy[label] = energies
+                on_progress(label, round_i + 1, runs + 1, False)
+            outcome, joules, reason = _do_one_run(env_overrides)
+            variant_outcomes[label].append(outcome)
+            variant_energy[label].append((joules, reason))
 
     all_stderr = " ".join(o.stderr for outcomes in variant_outcomes.values() for o in outcomes)
     log_sig = has_log_signature(all_stderr)
