@@ -7,6 +7,12 @@ prefill/decode boundary inside it without guessing a timestamp offset,
 which Prinzip 1 (measure, never estimate) rules out. Every energy value in
 the report is therefore explicitly labeled "gesamt" (combined) rather than
 presented as a prefill/decode split. See README Methodik section.
+
+Every per-run metric (prefill/decode/energy) is a dispersion dict —
+{n, median, min, max, computable} from verdict.dispatch.dispersion() — never
+a bare float. A point estimate from a handful of runs without a spread
+figure next to it is not defensible for a measurement tool; see
+revision_log.md Round 2.
 """
 import json
 
@@ -21,13 +27,17 @@ def _fmt_bool_feature(v):
     return "nicht messbar"
 
 
-def _fmt_num(v, digits=2, suffix=""):
-    if v is None:
+def _fmt_dispersion(d, digits=2, suffix=""):
+    if d is None:
         return "nicht verfuegbar"
-    return f"{v:.{digits}f}{suffix}"
+    if not d.get("computable"):
+        return f"{d['median']:.{digits}f}{suffix} (n=1, Streuung nicht berechenbar — `--full` fuer mehr Laeufe)"
+    return f"{d['median']:.{digits}f}{suffix} ({d['min']:.{digits}f}–{d['max']:.{digits}f}{suffix}, n={d['n']})"
 
 
-def build_report_data(fingerprint, verdict, contradictions, variants, sanity, fix_line=None, cmd=None):
+def build_report_data(
+    fingerprint, verdict, contradictions, variants, sanity, fix_line=None, cmd=None, confirmations=None
+):
     """variants: ordered dict {label: variant_summary_dict} — see runner/session.py."""
     return {
         "device": {
@@ -40,6 +50,7 @@ def build_report_data(fingerprint, verdict, contradictions, variants, sanity, fi
         "command": cmd,
         "verdict": verdict,
         "contradictions": contradictions,
+        "confirmations": confirmations or [],
         "variants": variants,
         "sanity": sanity,
         "fix_line": fix_line,
@@ -96,24 +107,47 @@ def render_markdown(data):
         for c in data["contradictions"]:
             lines.append(f"- {c}")
         lines.append("")
+    if data.get("confirmations"):
+        lines.append("### Bestaetigungen (A/B-Ergebnis konsistent mit dem Verdikt)")
+        lines.append("")
+        for c in data["confirmations"]:
+            lines.append(f"- {c}")
+        lines.append("")
     if data.get("fix_line"):
         lines.append(f"**Behebung:** {data['fix_line']}")
         lines.append("")
 
+    if sanity.get("runs_per_variant") == 1:
+        lines.append(
+            "> ⚠️ Nur 1 Lauf pro Variante (`--runs 1`, Standard fuer schnelle Ergebnisse) — "
+            "Streuung ist unten mit \"n=1\" gekennzeichnet und NICHT bewertbar. "
+            "Fuer eine belastbare Aussage `--full` verwenden (3 Laeufe pro Variante)."
+        )
+        lines.append("")
+
+    if not data["variants"]:
+        # verdict-only path (kleidoscope verdict / run_verdict_only) — no A/B
+        # run happened at all, so there's nothing to tabulate or sanity-check.
+        return "\n".join(lines) + "\n"
+
     lines.append("## A/B-Messung")
     lines.append("")
-    lines.append("> Energie ist eine Gesamtlauf-Zahl (Prefill+Decode kombiniert) — siehe README Methodik.")
+    lines.append(
+        "> Werte sind Median (Min–Max, n=Laeufe) je Zelle — ein Einzelwert ohne Streuung ist bei einem "
+        "Messwerkzeug nicht vertretbar. Energie ist eine Gesamtlauf-Zahl (Prefill+Decode kombiniert) — "
+        "siehe README Methodik."
+    )
     lines.append("")
     lines.append("| Variante | Prefill ms/Tok | Decode ms/Tok | Decode Tok/s | J/Lauf (gesamt) | J/Tok (gesamt) |")
     lines.append("|---|---|---|---|---|---|")
     for label, v in data["variants"].items():
         lines.append(
             f"| {label} "
-            f"| {_fmt_num(v.get('prefill_ms_per_token'), 3)} "
-            f"| {_fmt_num(v.get('decode_ms_per_token'), 3)} "
-            f"| {_fmt_num(v.get('decode_tokens_per_s'), 1)} "
-            f"| {_fmt_num(v.get('energy_j_total_per_run'), 3)} "
-            f"| {_fmt_num(v.get('j_per_token_total'), 5)} |"
+            f"| {_fmt_dispersion(v.get('prefill_ms_per_token'), 3)} "
+            f"| {_fmt_dispersion(v.get('decode_ms_per_token'), 3)} "
+            f"| {_fmt_dispersion(v.get('decode_tokens_per_s'), 1)} "
+            f"| {_fmt_dispersion(v.get('energy_j_total_per_run'), 3)} "
+            f"| {_fmt_dispersion(v.get('j_per_token_total'), 5)} |"
         )
     lines.append("")
     for label, v in data["variants"].items():

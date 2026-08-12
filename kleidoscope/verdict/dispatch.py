@@ -92,46 +92,108 @@ def has_log_signature(text, signature=LOG_SIGNATURE):
     return signature.lower() in (text or "").lower()
 
 
-def _decode_tps(parsed):
-    if parsed.get("decode_ms") and parsed.get("decode_tokens"):
-        return parsed["decode_tokens"] / (parsed["decode_ms"] / 1000.0)
-    return None
+def dispersion(values):
+    """min/median/max over per-run values. A point estimate from n≤3 runs
+    without a spread figure next to it is not defensible for a measurement
+    tool — every metric this feeds must carry this alongside it, never just
+    the median alone.
 
-
-def median_decode_tps(parsed_list):
-    rates = [r for r in (_decode_tps(p) for p in parsed_list) if r is not None]
-    return statistics.median(rates) if rates else None
-
-
-def ab_diff_plausibility(with_parsed, without_parsed, threshold_pct=8.0):
-    """with_parsed/without_parsed: lists of parsed dicts (from llama_parse or
-    an equivalent generic parser) for the two env variants.
+    Returns None for an empty list; for n=1, min/max are None and
+    `computable` is False — a single run cannot show its own spread, and the
+    report must say so explicitly rather than silently print one number that
+    looks like every other (dispersion-backed) number in the same table.
     """
-    with_tps = median_decode_tps(with_parsed)
-    without_tps = median_decode_tps(without_parsed)
-    if with_tps is None or without_tps is None or without_tps == 0:
-        return {"measurable": None, "delta_pct": None, "with_tps": with_tps, "without_tps": without_tps}
-    delta_pct = (with_tps - without_tps) / without_tps * 100.0
+    if not values:
+        return None
+    if len(values) == 1:
+        return {"n": 1, "median": values[0], "min": None, "max": None, "computable": False}
+    ordered = sorted(values)
+    n = len(ordered)
+    mid = n // 2
+    median = ordered[mid] if n % 2 else (ordered[mid - 1] + ordered[mid]) / 2.0
+    return {"n": n, "median": median, "min": ordered[0], "max": ordered[-1], "computable": True}
+
+
+def ab_diff_for_metric(with_values, without_values, threshold_pct=8.0):
+    """Compares one metric's per-run values between the two A/B variants
+    using median + range-overlap — NOT a percentage-of-medians threshold
+    alone. With n≤3 samples, two medians can differ by 20%+ purely from
+    run-to-run noise; only a difference where the two variants' observed
+    ranges don't even overlap is treated as a real (if still small-n,
+    non-significance-tested) difference. This directly replaces an earlier
+    version of this function that flagged noise as a "contradiction" without
+    checking dispersion at all — see revision_log.md Round 2.
+    """
+    if not with_values or not without_values:
+        return {"computable": False, "reason": "keine geparsten Werte fuer eine oder beide Varianten"}
+
+    with_median = statistics.median(with_values)
+    without_median = statistics.median(without_values)
+    delta_pct = ((with_median - without_median) / without_median * 100.0) if without_median else None
+
+    ranges_overlap = None
+    if len(with_values) >= 2 and len(without_values) >= 2:
+        lo = max(min(with_values), min(without_values))
+        hi = min(max(with_values), max(without_values))
+        ranges_overlap = lo <= hi
+
+    real_difference = (
+        ranges_overlap is False and delta_pct is not None and abs(delta_pct) >= threshold_pct
+    )
+
     return {
-        "measurable": abs(delta_pct) >= threshold_pct,
+        "computable": True,
+        "with_median": with_median,
+        "without_median": without_median,
         "delta_pct": delta_pct,
-        "with_tps": with_tps,
-        "without_tps": without_tps,
+        "n_with": len(with_values),
+        "n_without": len(without_values),
+        "ranges_overlap": ranges_overlap,
+        "real_difference": real_difference,
     }
 
 
-def determine_verdict(hw_feature_available, binary_has_marker, log_signature_found, ab_diff):
+def determine_verdict(hw_feature_available, binary_has_marker, log_signature_found, metric_diffs):
     """hw_feature_available: True/False/None from the F1 fingerprint (e.g. SME2).
     binary_has_marker: True/False/None from scan_binary_for_markers.
     log_signature_found: bool.
-    ab_diff: dict from ab_diff_plausibility(), or None if no A/B data.
+    metric_diffs: dict[str, dict] — metric label -> result of ab_diff_for_metric(),
+        e.g. {"Prefill ms/Tok": {...}, "Decode ms/Tok": {...}}.
 
-    Returns (verdict: str, contradictions: list[str]).
+    Returns (verdict: str, contradictions: list[str], confirmations: list[str]).
+    A "contradiction" is evidence that conflicts with the verdict and is left
+    unresolved. A "confirmation" is a null A/B result that's CONSISTENT with
+    the verdict (e.g. "no code path in the binary" + "no measurable A/B
+    difference" agree with each other) — it must not be reported as a
+    contradiction just because two medians differ by more than X%.
     """
     contradictions = []
+    confirmations = []
 
     if binary_has_marker is None:
-        return VERDICT_UNKNOWN, ["Binary konnte nicht gelesen werden — kein Belegquelle #1 verfuegbar."]
+        return VERDICT_UNKNOWN, ["Binary konnte nicht gelesen werden — kein Belegquelle #1 verfuegbar."], confirmations
+
+    def _fold_metric_diffs(direction_note):
+        for label, diff in (metric_diffs or {}).items():
+            if not diff.get("computable"):
+                continue
+            if diff.get("ranges_overlap") is None:
+                confirmations.append(
+                    f"{label}: Streuung nicht bewertbar (n={diff['n_with']}/{diff['n_without']} Lauf/Laeufe pro "
+                    "Variante) — fuer eine belastbare Aussage `--full` verwenden (mehr Laeufe pro Variante)."
+                )
+            elif diff["real_difference"]:
+                contradictions.append(
+                    f"A/B-Lauf zeigt einen Unterschied bei {label} ({diff['delta_pct']:+.1f}%, Streuungen "
+                    f"ueberlappen NICHT, n={diff['n_with']}/{diff['n_without']}), {direction_note} "
+                    "— Ursache ungeklaert, nicht geglaettet."
+                )
+            else:
+                confirmations.append(
+                    f"{label}: kein messbarer Unterschied zwischen den Varianten (Streuungen ueberlappen, "
+                    f"n={diff['n_with']}/{diff['n_without']}) — der Umschalter ist bei dieser Metrik nachweislich "
+                    "wirkungslos."
+                )
 
     if binary_has_marker is False:
         verdict = VERDICT_AVAILABLE_UNUSED if hw_feature_available else VERDICT_UNAVAILABLE
@@ -143,25 +205,27 @@ def determine_verdict(hw_feature_available, binary_has_marker, log_signature_fou
                 f"Log meldet die Signatur '{LOG_SIGNATURE}', aber das Binary enthaelt keinen KleidiAI-Marker. "
                 "Moeglich: Signatur stammt aus einer anderen Quelle im Log."
             )
-        if ab_diff and ab_diff.get("measurable"):
-            contradictions.append(
-                f"A/B-Lauf zeigt einen messbaren Unterschied ({ab_diff['delta_pct']:+.1f}%), "
-                "obwohl der Pfad laut Binary-Scan fehlt — Ursache ungeklaert, nicht geglaettet."
-            )
-        return verdict, contradictions
+        _fold_metric_diffs("obwohl der Pfad laut Binary-Scan fehlt")
+        return verdict, contradictions, confirmations
 
     # binary_has_marker is True
     if log_signature_found:
-        return VERDICT_USED, contradictions
+        return VERDICT_USED, contradictions, confirmations
 
-    if ab_diff and ab_diff.get("measurable") and (ab_diff.get("delta_pct") or 0) > 0:
+    any_real_diff = any(
+        d.get("computable") and d.get("real_difference") and (d.get("delta_pct") or 0) > 0
+        for d in (metric_diffs or {}).values()
+    )
+    if any_real_diff:
         contradictions.append(
-            "Log-Signatur fehlt, aber die A/B-Differenz deutet auf aktive Nutzung hin — "
+            "Log-Signatur fehlt, aber eine A/B-Differenz (Streuungen ueberlappen nicht) deutet auf aktive Nutzung hin — "
             "als Widerspruch ausgewiesen, nicht aufgeloest."
         )
-        return VERDICT_USED, contradictions
+        return VERDICT_USED, contradictions, confirmations
 
-    contradictions.append(
-        "Pfad ist im Binary vorhanden, aber weder Log-Signatur noch A/B-Differenz bestaetigen aktive Nutzung."
-    )
-    return VERDICT_AVAILABLE_UNUSED, contradictions
+    _fold_metric_diffs("obwohl der Pfad laut Binary-Scan vorhanden ist")
+    if not confirmations and not contradictions:
+        contradictions.append(
+            "Pfad ist im Binary vorhanden, aber weder Log-Signatur noch A/B-Differenz bestaetigen aktive Nutzung."
+        )
+    return VERDICT_AVAILABLE_UNUSED, contradictions, confirmations

@@ -34,12 +34,35 @@
     "3"
   ],
   "verdict": "verfuegbar, aber ungenutzt",
-  "contradictions": [],
+  "contradictions": [
+    "A/B-Lauf zeigt einen Unterschied bei Decode ms/Tok (-10.4%, Streuungen ueberlappen NICHT, n=3/3), obwohl der Pfad laut Binary-Scan fehlt — Ursache ungeklaert, nicht geglaettet."
+  ],
+  "confirmations": [
+    "Prefill ms/Tok: kein messbarer Unterschied zwischen den Varianten (Streuungen ueberlappen, n=3/3) — der Umschalter ist bei dieser Metrik nachweislich wirkungslos."
+  ],
   "variants": {
     "ohne KleidiAI-Umschalter (GGML_KLEIDIAI_SME=0)": {
-      "prefill_ms_per_token": 49.07685897435897,
-      "decode_ms_per_token": 106.9952564102564,
-      "decode_tokens_per_s": 9.346208734391533,
+      "prefill_ms_per_token": {
+        "n": 3,
+        "median": 31.217307692307692,
+        "min": 31.128653846153846,
+        "max": 43.948846153846155,
+        "computable": true
+      },
+      "decode_ms_per_token": {
+        "n": 3,
+        "median": 106.70413461538462,
+        "min": 99.73649999999999,
+        "max": 146.7466,
+        "computable": true
+      },
+      "decode_tokens_per_s": {
+        "n": 3,
+        "median": 9.37170807489797,
+        "min": 6.814467933158247,
+        "max": 10.026419615687336,
+        "computable": true
+      },
       "energy_j_total_per_run": null,
       "j_per_token_total": null,
       "energy_unavailable_reason": "nicht verfuegbar (kein sudo — vorher `sudo -v` ausfuehren)",
@@ -48,9 +71,27 @@
       "failure_reason": null
     },
     "mit KleidiAI-Umschalter (GGML_KLEIDIAI_SME=1)": {
-      "prefill_ms_per_token": 38.8474358974359,
-      "decode_ms_per_token": 100.84258974358974,
-      "decode_tokens_per_s": 9.916445051070964,
+      "prefill_ms_per_token": {
+        "n": 3,
+        "median": 31.915384615384614,
+        "min": 30.00153846153846,
+        "max": 39.91230769230769,
+        "computable": true
+      },
+      "decode_ms_per_token": {
+        "n": 3,
+        "median": 95.60415094339623,
+        "min": 95.17037383177569,
+        "max": 97.34833333333334,
+        "computable": true
+      },
+      "decode_tokens_per_s": {
+        "n": 3,
+        "median": 10.459796882585819,
+        "min": 10.27238952901094,
+        "max": 10.507471597911469,
+        "computable": true
+      },
       "energy_j_total_per_run": null,
       "j_per_token_total": null,
       "energy_unavailable_reason": "nicht verfuegbar (kein sudo — vorher `sudo -v` ausfuehren)",
@@ -63,8 +104,9 @@
     "planned_runs": 6,
     "measured_runs": 6,
     "failed_runs": 0,
-    "counted_tokens": 1014,
-    "runtime_reported_tokens": 1014
+    "counted_tokens": 925,
+    "runtime_reported_tokens": 925,
+    "runs_per_variant": 3
   },
   "fix_line": "llama.cpp mit `-DGGML_CPU_KLEIDIAI=ON` neu bauen (cmake) oder eine Distribution installieren, die KleidiAI-Microkernel einkompiliert."
 }

@@ -16,14 +16,21 @@ def _progress_printer(label, i, total, warmup):
         sys.stderr.write("\n")
 
 
+def _resolve_runs(args):
+    if args.runs is not None:
+        return args.runs
+    return 3 if args.full else 1
+
+
 def cmd_run(args):
     user_cmd = _strip_leading_separator(args.cmd)
+    runs = _resolve_runs(args)
     try:
         data = run_session(
             preset=args.preset,
             device=args.device,
             user_cmd=user_cmd,
-            runs=args.runs,
+            runs=runs,
             on_progress=_progress_printer,
         )
     except ValueError as exc:

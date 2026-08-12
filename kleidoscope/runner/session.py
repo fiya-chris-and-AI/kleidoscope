@@ -10,8 +10,9 @@ from kleidoscope.runner.matrix import run_once
 from kleidoscope.runner.presets import ENV_MATRIX, build_llama_cpp_cmd
 from kleidoscope.report.generator import build_report_data
 from kleidoscope.verdict.dispatch import (
-    ab_diff_plausibility,
+    ab_diff_for_metric,
     determine_verdict,
+    dispersion,
     has_log_signature,
     resolve_binary_path,
     resolve_binary_path_android,
@@ -22,6 +23,50 @@ FIX_LINE_KLEIDIAI = (
     "llama.cpp mit `-DGGML_CPU_KLEIDIAI=ON` neu bauen (cmake) "
     "oder eine Distribution installieren, die KleidiAI-Microkernel einkompiliert."
 )
+
+
+def run_verdict_only(device, cmd):
+    """Fast path: fingerprint + binary scan only — no A/B run, no energy
+    sampling, no model file needed at all (only `cmd[0]`, e.g. `llama-cli`,
+    must resolve to a real binary). The verdict depends only on the binary
+    and the hardware fingerprint, never on which model gets loaded, so this
+    completes in well under a second. This is what a live Cold Open + Reveal
+    should use — the full A/B `run` has a multi-minute floor against a
+    multi-GB model (see project_brief.md Todesursachen-Status), which this
+    sidesteps entirely for the demo's most important beat.
+    """
+    fingerprint = probe(device=device)
+
+    pulled_binary_path = None
+    if device == "android":
+        pulled_binary_path = resolve_binary_path_android(cmd)
+        binary_has_marker, _matched = scan_binary_for_markers(pulled_binary_path)
+    else:
+        binary_path = resolve_binary_path(cmd)
+        binary_has_marker, _matched = scan_binary_for_markers(binary_path)
+
+    sme2_available = fingerprint["features"].get("SME2")
+    verdict, contradictions, confirmations = determine_verdict(sme2_available, binary_has_marker, False, {})
+    fix_line = FIX_LINE_KLEIDIAI if verdict == "verfuegbar, aber ungenutzt" else None
+
+    if pulled_binary_path:
+        import os
+
+        try:
+            os.unlink(pulled_binary_path)
+        except OSError:
+            pass
+
+    return build_report_data(
+        fingerprint,
+        verdict,
+        contradictions,
+        {},
+        {"planned_runs": 0, "measured_runs": 0, "failed_runs": 0, "counted_tokens": 0, "runtime_reported_tokens": 0},
+        fix_line=fix_line,
+        cmd=cmd,
+        confirmations=confirmations,
+    )
 
 
 def _pick_energy_module(device):
@@ -50,45 +95,71 @@ def _first_failure_reason(outcomes):
     return None
 
 
+def _prefill_ms_per_token(p):
+    if p.get("prefill_ms") is not None and p.get("prefill_tokens"):
+        return p["prefill_ms"] / p["prefill_tokens"]
+    return None
+
+
+def _decode_ms_per_token(p):
+    if p.get("decode_ms") is not None and p.get("decode_tokens"):
+        return p["decode_ms"] / p["decode_tokens"]
+    return None
+
+
+def _decode_tokens_per_s(p):
+    if p.get("decode_ms") and p.get("decode_tokens"):
+        return p["decode_tokens"] / (p["decode_ms"] / 1000.0)
+    return None
+
+
+def _energy_per_token(joules, p):
+    if joules is None:
+        return None
+    total_tok = (p.get("prefill_tokens") or 0) + (p.get("decode_tokens") or 0)
+    return (joules / total_tok) if total_tok else None
+
+
+def _metric_values(parsed_list, extractor):
+    return [v for v in (extractor(p) for p in parsed_list) if v is not None]
+
+
 def _summarize_variant(outcomes, energy_list, parse_fn):
     parsed_list = [parse_fn(o) for o in outcomes]
     failed_runs = sum(1 for o in outcomes if not o.ok)
 
-    avg_prefill_ms = _avg([p["prefill_ms"] for p in parsed_list])
-    avg_prefill_tok = _avg([p["prefill_tokens"] for p in parsed_list])
-    avg_decode_ms = _avg([p["decode_ms"] for p in parsed_list])
-    avg_decode_tok = _avg([p["decode_tokens"] for p in parsed_list])
-
-    prefill_ms_per_token = (avg_prefill_ms / avg_prefill_tok) if avg_prefill_ms and avg_prefill_tok else None
-    decode_ms_per_token = (avg_decode_ms / avg_decode_tok) if avg_decode_ms and avg_decode_tok else None
-    decode_tps = (avg_decode_tok / (avg_decode_ms / 1000.0)) if avg_decode_ms and avg_decode_tok else None
-
-    total_tok_per_run = [
-        p["prefill_tokens"] + p["decode_tokens"]
-        for p in parsed_list
-        if p.get("prefill_tokens") is not None and p.get("decode_tokens") is not None
-    ]
-    avg_total_tok = _avg(total_tok_per_run)
+    prefill_vals = _metric_values(parsed_list, _prefill_ms_per_token)
+    decode_vals = _metric_values(parsed_list, _decode_ms_per_token)
+    decode_tps_vals = _metric_values(parsed_list, _decode_tokens_per_s)
 
     energy_values = [j for j, _ in energy_list if j is not None]
     energy_reason = next((r for _, r in energy_list if r is not None), None)
-    avg_energy_j = _avg(energy_values) if energy_values else None
-    j_per_token_total = (avg_energy_j / avg_total_tok) if avg_energy_j and avg_total_tok else None
+    energy_per_tok_vals = [
+        v
+        for v in (
+            _energy_per_token(joules, p)
+            for (joules, _reason), p in zip(energy_list, parsed_list)
+        )
+        if v is not None
+    ]
 
     return {
-        "prefill_ms_per_token": prefill_ms_per_token,
-        "decode_ms_per_token": decode_ms_per_token,
-        "decode_tokens_per_s": decode_tps,
-        "energy_j_total_per_run": avg_energy_j,
-        "j_per_token_total": j_per_token_total,
+        "prefill_ms_per_token": dispersion(prefill_vals),
+        "decode_ms_per_token": dispersion(decode_vals),
+        "decode_tokens_per_s": dispersion(decode_tps_vals),
+        "energy_j_total_per_run": dispersion(energy_values) if energy_values else None,
+        "j_per_token_total": dispersion(energy_per_tok_vals) if energy_per_tok_vals else None,
         "energy_unavailable_reason": energy_reason,
         "failed_runs": failed_runs,
         "total_runs": len(outcomes),
         "failure_reason": _first_failure_reason(outcomes) if failed_runs else None,
+        # raw per-run values, used for the with/without ab_diff comparison — not rendered directly
+        "_prefill_vals": prefill_vals,
+        "_decode_vals": decode_vals,
     }
 
 
-def run_session(preset, device, user_cmd, runs=3, timeout=120, on_progress=None):
+def run_session(preset, device, user_cmd, runs=1, timeout=180, on_progress=None):
     fingerprint = probe(device=device)
 
     if preset == "llama-cpp":
@@ -141,10 +212,22 @@ def run_session(preset, device, user_cmd, runs=3, timeout=120, on_progress=None)
     without_label, with_label = ENV_MATRIX[0][0], ENV_MATRIX[1][0]
     with_parsed = [parse_fn(o) for o in variant_outcomes[with_label]]
     without_parsed = [parse_fn(o) for o in variant_outcomes[without_label]]
-    ab_diff = ab_diff_plausibility(with_parsed, without_parsed)
+
+    metric_diffs = {
+        "Prefill ms/Tok": ab_diff_for_metric(
+            _metric_values(with_parsed, _prefill_ms_per_token),
+            _metric_values(without_parsed, _prefill_ms_per_token),
+        ),
+        "Decode ms/Tok": ab_diff_for_metric(
+            _metric_values(with_parsed, _decode_ms_per_token),
+            _metric_values(without_parsed, _decode_ms_per_token),
+        ),
+    }
 
     sme2_available = fingerprint["features"].get("SME2")
-    verdict, contradictions = determine_verdict(sme2_available, binary_has_marker, log_sig, ab_diff)
+    verdict, contradictions, confirmations = determine_verdict(
+        sme2_available, binary_has_marker, log_sig, metric_diffs
+    )
 
     fix_line = FIX_LINE_KLEIDIAI if verdict == "verfuegbar, aber ungenutzt" else None
 
@@ -152,6 +235,9 @@ def run_session(preset, device, user_cmd, runs=3, timeout=120, on_progress=None)
         label: _summarize_variant(variant_outcomes[label], variant_energy[label], parse_fn)
         for label, _ in ENV_MATRIX
     }
+    for v in variants_summary.values():
+        v.pop("_prefill_vals", None)
+        v.pop("_decode_vals", None)
 
     planned_runs = runs * len(ENV_MATRIX)
     measured_runs = sum(len(v) for v in variant_outcomes.values())
@@ -174,6 +260,7 @@ def run_session(preset, device, user_cmd, runs=3, timeout=120, on_progress=None)
         "failed_runs": failed_runs_total,
         "counted_tokens": counted_tokens,
         "runtime_reported_tokens": runtime_tokens,
+        "runs_per_variant": runs,
     }
 
     if pulled_binary_path:
@@ -185,5 +272,12 @@ def run_session(preset, device, user_cmd, runs=3, timeout=120, on_progress=None)
             pass
 
     return build_report_data(
-        fingerprint, verdict, contradictions, variants_summary, sanity, fix_line=fix_line, cmd=cmd
+        fingerprint,
+        verdict,
+        contradictions,
+        variants_summary,
+        sanity,
+        fix_line=fix_line,
+        cmd=cmd,
+        confirmations=confirmations,
     )

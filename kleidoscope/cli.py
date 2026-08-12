@@ -56,6 +56,23 @@ def cmd_probe(args):
     return 0
 
 
+def cmd_verdict(args):
+    from kleidoscope.report.generator import render_markdown
+    from kleidoscope.runner.cli_run import _strip_leading_separator
+    from kleidoscope.runner.session import run_verdict_only
+
+    cmd = _strip_leading_separator(args.cmd)
+    if not cmd:
+        print(
+            "Fehler: kein Binary angegeben, z.B. `kleidoscope verdict -- llama-cli`.",
+            file=sys.stderr,
+        )
+        return 1
+    data = run_verdict_only(device=args.device, cmd=cmd)
+    print(render_markdown(data))
+    return 0
+
+
 def build_parser():
     parser = argparse.ArgumentParser(prog="kleidoscope")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -64,10 +81,28 @@ def build_parser():
     p_probe.add_argument("--device", choices=["android"], default=None)
     p_probe.set_defaults(func=cmd_probe)
 
+    p_verdict = sub.add_parser(
+        "verdict",
+        help="Nur Fingerabdruck + Binary-Scan -> Verdikt, kein A/B-Lauf, keine Modell-Datei noetig. "
+             "<1s. Fuer den Live-Reveal (Demo Beat 3).",
+    )
+    p_verdict.add_argument("--device", choices=["android"], default=None)
+    p_verdict.add_argument("cmd", nargs=argparse.REMAINDER, help="-- <Binary, z.B. llama-cli>")
+    p_verdict.set_defaults(func=cmd_verdict)
+
     p_run = sub.add_parser("run", help="A/B-Messlauf gegen ein Kommando.")
     p_run.add_argument("--device", choices=["android"], default=None)
     p_run.add_argument("--preset", choices=["llama-cpp"], default=None)
-    p_run.add_argument("--runs", type=int, default=3, help="Anzahl Messlaeufe pro Env-Variante (Default 3).")
+    p_run.add_argument(
+        "--runs", type=int, default=None,
+        help="Anzahl Messlaeufe pro Env-Variante (Default 1 — schneller Pfad, keine Streuung berechenbar; "
+             "explizit setzen oder --full fuer eine belastbare Streuungsaussage).",
+    )
+    p_run.add_argument(
+        "--full", action="store_true",
+        help="Rigoroser Lauf: 3 Messlaeufe pro Variante statt 1, damit Streuung (min/median/max) berechenbar ist. "
+             "Ignoriert, wenn --runs explizit gesetzt ist. Prinzip 2 (<2 Min) gilt fuer den Default, nicht fuer --full.",
+    )
     p_run.add_argument("cmd", nargs=argparse.REMAINDER, help="-- <Kommando, das gemessen werden soll>")
 
     from kleidoscope.runner.cli_run import cmd_run
