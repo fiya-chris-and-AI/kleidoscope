@@ -29,8 +29,8 @@
 
 | Variante | Prefill ms/Tok | Decode ms/Tok | Decode Tok/s | J/Lauf (gesamt) | J/Tok (gesamt) |
 |---|---|---|---|---|---|
-| ohne KleidiAI-Umschalter (GGML_KLEIDIAI_SME=0) | 30.777 | 87.906 | 11.4 | nicht verfuegbar | nicht verfuegbar |
-| mit KleidiAI-Umschalter (GGML_KLEIDIAI_SME=1) | 24.097 | 80.806 | 12.4 | nicht verfuegbar | nicht verfuegbar |
+| ohne KleidiAI-Umschalter (GGML_KLEIDIAI_SME=0) | 49.077 | 106.995 | 9.3 | nicht verfuegbar | nicht verfuegbar |
+| mit KleidiAI-Umschalter (GGML_KLEIDIAI_SME=1) | 38.847 | 100.843 | 9.9 | nicht verfuegbar | nicht verfuegbar |
 
 - **ohne KleidiAI-Umschalter (GGML_KLEIDIAI_SME=0):** Energie nicht verfuegbar (nicht verfuegbar (kein sudo — vorher `sudo -v` ausfuehren))
 - **mit KleidiAI-Umschalter (GGML_KLEIDIAI_SME=1):** Energie nicht verfuegbar (nicht verfuegbar (kein sudo — vorher `sudo -v` ausfuehren))
@@ -38,5 +38,5 @@
 ## Sanity-Row
 
 - Geplante Laeufe: 6 | Gemessene Laeufe: 6 | OK
-- Gezaehlte Token (Kleidoscope, Prefill+Decode): 932 | Runtime-gemeldete Token: 932 | OK
+- Gezaehlte Token (Kleidoscope, Prefill+Decode): 1014 | Runtime-gemeldete Token: 1014 | OK
 

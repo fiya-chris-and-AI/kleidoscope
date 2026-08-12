@@ -15,7 +15,7 @@ a rumor with a line number.
 $ python3 kleidoscope run --preset llama-cpp -- llama-cli -m your-model.gguf -p "..."
 ```
 
-## Two minutes to your first report
+## Two minutes to your first fingerprint
 
 No installation beyond what your platform already has. Python 3.9+ standard
 library only — no pip packages, no Rust, no npm.
@@ -23,10 +23,24 @@ library only — no pip packages, no Rust, no npm.
 ```bash
 git clone https://github.com/fiya-chris-and-AI/kleidoscope.git
 cd kleidoscope
-python3 -m kleidoscope probe                              # ISA fingerprint only, ~2 seconds
+python3 -m kleidoscope probe                              # ISA fingerprint only, ~1 second
 python3 -m kleidoscope run --preset llama-cpp -- \
-    llama-cli -m your-model.gguf -p "your prompt"          # full A/B measurement
+    llama-cli -m your-model.gguf -p "your prompt"          # full A/B measurement, see timing note below
 ```
+
+**Timing, measured honestly (Prinzip 1 applies to this README too):**
+`probe` alone is near-instant. A full `run` against a real multi-GB GGUF
+model is NOT a two-minute operation — `llama-cli` has no persistent server
+mode, so it reloads the entire model from disk on every single invocation,
+and the default `run` triggers 8 of them (1 discarded warmup + 3 measured
+runs, × 2 env variants). Measured on this project's own Apple M4 build
+machine: ~25s of pure model-load time per invocation against the demo's
+1.9GB model, before any generation happens — a structural floor of several
+minutes for the full default matrix, not seconds. `python3 -m kleidoscope
+run --preset llama-cpp --runs 1 -- ...` roughly halves the invocation count
+if you want a faster (still real, still warmup-discarded) result. The
+checked-in [reference reports](#reference-results) exist precisely so you
+don't have to wait for a live run to see real numbers.
 
 Two artifacts land in your working directory: `kleidoscope-report.md`
 (readable, pastes straight into a GitHub issue or PR) and

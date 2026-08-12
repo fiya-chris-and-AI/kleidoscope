@@ -37,27 +37,34 @@
   "contradictions": [],
   "variants": {
     "ohne KleidiAI-Umschalter (GGML_KLEIDIAI_SME=0)": {
-      "prefill_ms_per_token": 30.7775,
-      "decode_ms_per_token": 87.90607784431137,
-      "decode_tokens_per_s": 11.37577769959296,
+      "prefill_ms_per_token": 49.07685897435897,
+      "decode_ms_per_token": 106.9952564102564,
+      "decode_tokens_per_s": 9.346208734391533,
       "energy_j_total_per_run": null,
       "j_per_token_total": null,
-      "energy_unavailable_reason": "nicht verfuegbar (kein sudo — vorher `sudo -v` ausfuehren)"
+      "energy_unavailable_reason": "nicht verfuegbar (kein sudo — vorher `sudo -v` ausfuehren)",
+      "failed_runs": 0,
+      "total_runs": 3,
+      "failure_reason": null
     },
     "mit KleidiAI-Umschalter (GGML_KLEIDIAI_SME=1)": {
-      "prefill_ms_per_token": 24.096858974358973,
-      "decode_ms_per_token": 80.80615384615385,
-      "decode_tokens_per_s": 12.375295103190922,
+      "prefill_ms_per_token": 38.8474358974359,
+      "decode_ms_per_token": 100.84258974358974,
+      "decode_tokens_per_s": 9.916445051070964,
       "energy_j_total_per_run": null,
       "j_per_token_total": null,
-      "energy_unavailable_reason": "nicht verfuegbar (kein sudo — vorher `sudo -v` ausfuehren)"
+      "energy_unavailable_reason": "nicht verfuegbar (kein sudo — vorher `sudo -v` ausfuehren)",
+      "failed_runs": 0,
+      "total_runs": 3,
+      "failure_reason": null
     }
   },
   "sanity": {
     "planned_runs": 6,
     "measured_runs": 6,
-    "counted_tokens": 932,
-    "runtime_reported_tokens": 932
+    "failed_runs": 0,
+    "counted_tokens": 1014,
+    "runtime_reported_tokens": 1014
   },
   "fix_line": "llama.cpp mit `-DGGML_CPU_KLEIDIAI=ON` neu bauen (cmake) oder eine Distribution installieren, die KleidiAI-Microkernel einkompiliert."
 }
