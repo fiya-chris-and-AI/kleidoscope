@@ -1,0 +1,5 @@
+__pycache__/
+*.pyc
+.testdata/
+kleidoscope-report.md
+kleidoscope-report.json

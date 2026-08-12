@@ -1,0 +1,125 @@
+"""Renders the canonical report data structure to Markdown and JSON.
+
+Known, disclosed limitation: energy is sampled as one total-run number
+(prefill+decode combined), not split by phase — the power sampler runs
+alongside the whole subprocess and can't be cleanly correlated to the
+prefill/decode boundary inside it without guessing a timestamp offset,
+which Prinzip 1 (measure, never estimate) rules out. Every energy value in
+the report is therefore explicitly labeled "gesamt" (combined) rather than
+presented as a prefill/decode split. See README Methodik section.
+"""
+import json
+
+FEATURE_ORDER = ("SME", "SME2", "SME2p1", "I8MM", "DotProd", "BF16", "FP16")
+
+
+def _fmt_bool_feature(v):
+    if v is True:
+        return "ja"
+    if v is False:
+        return "nein"
+    return "nicht messbar"
+
+
+def _fmt_num(v, digits=2, suffix=""):
+    if v is None:
+        return "nicht verfuegbar"
+    return f"{v:.{digits}f}{suffix}"
+
+
+def build_report_data(fingerprint, verdict, contradictions, variants, sanity, fix_line=None, cmd=None):
+    """variants: ordered dict {label: variant_summary_dict} — see runner/session.py."""
+    return {
+        "device": {
+            "label": fingerprint.get("device_label"),
+            "platform": fingerprint.get("platform"),
+            "features": fingerprint.get("features"),
+            "extra": fingerprint.get("extra") or {},
+            "source": fingerprint.get("source"),
+        },
+        "command": cmd,
+        "verdict": verdict,
+        "contradictions": contradictions,
+        "variants": variants,
+        "sanity": sanity,
+        "fix_line": fix_line,
+    }
+
+
+def render_markdown(data):
+    lines = []
+    dev = data["device"]
+    lines.append(f"# Kleidoscope Report — {dev.get('label') or 'unbekanntes Geraet'}")
+    lines.append("")
+    lines.append(f"- **Plattform:** {dev.get('platform')}")
+    if dev.get("source"):
+        lines.append(f"- **Fingerprint-Quelle:** {dev['source']}")
+    if data.get("command"):
+        lines.append(f"- **Kommando:** `{' '.join(data['command'])}`")
+    lines.append("")
+
+    lines.append("## ISA-Fingerabdruck")
+    lines.append("")
+    lines.append("| Feature | Verfuegbar |")
+    lines.append("|---|---|")
+    for name in FEATURE_ORDER:
+        if name in dev["features"]:
+            lines.append(f"| {name} | {_fmt_bool_feature(dev['features'][name])} |")
+    extra = dev.get("extra") or {}
+    if extra.get("sme_max_svl_b"):
+        lines.append(f"| SVL | {extra['sme_max_svl_b']} Byte |")
+    if extra.get("abi"):
+        lines.append(f"| ABI | {extra['abi']} |")
+    lines.append("")
+
+    lines.append("## Verdikt")
+    lines.append("")
+    lines.append(f"**{data['verdict']}**")
+    lines.append("")
+    if data.get("contradictions"):
+        lines.append("### Widersprueche (nicht geglaettet)")
+        lines.append("")
+        for c in data["contradictions"]:
+            lines.append(f"- {c}")
+        lines.append("")
+    if data.get("fix_line"):
+        lines.append(f"**Behebung:** {data['fix_line']}")
+        lines.append("")
+
+    lines.append("## A/B-Messung")
+    lines.append("")
+    lines.append("> Energie ist eine Gesamtlauf-Zahl (Prefill+Decode kombiniert) — siehe README Methodik.")
+    lines.append("")
+    lines.append("| Variante | Prefill ms/Tok | Decode ms/Tok | Decode Tok/s | J/Lauf (gesamt) | J/Tok (gesamt) |")
+    lines.append("|---|---|---|---|---|---|")
+    for label, v in data["variants"].items():
+        lines.append(
+            f"| {label} "
+            f"| {_fmt_num(v.get('prefill_ms_per_token'), 3)} "
+            f"| {_fmt_num(v.get('decode_ms_per_token'), 3)} "
+            f"| {_fmt_num(v.get('decode_tokens_per_s'), 1)} "
+            f"| {_fmt_num(v.get('energy_j_total_per_run'), 3)} "
+            f"| {_fmt_num(v.get('j_per_token_total'), 5)} |"
+        )
+    lines.append("")
+    for label, v in data["variants"].items():
+        if v.get("energy_unavailable_reason"):
+            lines.append(f"- **{label}:** Energie nicht verfuegbar ({v['energy_unavailable_reason']})")
+    lines.append("")
+
+    lines.append("## Sanity-Row")
+    lines.append("")
+    s = data["sanity"]
+    runs_ok = "OK" if s["planned_runs"] == s["measured_runs"] else "Abweichung"
+    tok_ok = "OK" if s["counted_tokens"] == s["runtime_reported_tokens"] else "Abweichung"
+    lines.append(f"- Geplante Laeufe: {s['planned_runs']} | Gemessene Laeufe: {s['measured_runs']} | {runs_ok}")
+    lines.append(
+        f"- Gezaehlte Token (Kleidoscope, Prefill+Decode): {s['counted_tokens']} "
+        f"| Runtime-gemeldete Token: {s['runtime_reported_tokens']} | {tok_ok}"
+    )
+    lines.append("")
+    return "\n".join(lines) + "\n"
+
+
+def render_json(data):
+    return json.dumps(data, indent=2, ensure_ascii=False) + "\n"
