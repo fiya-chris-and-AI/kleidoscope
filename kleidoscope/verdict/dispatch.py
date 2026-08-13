@@ -13,6 +13,7 @@ see project_brief.md Prinzip 1 and Messmethodik-Vertrag #3.
 import os
 import shutil
 import statistics
+import subprocess
 
 MARKERS = ("kleidiai",)
 LOG_SIGNATURE = "CPU_KLEIDIAI"
@@ -40,7 +41,6 @@ def resolve_binary_path_android(cmd):
     guesses a path. Not live-tested (no Android device connected during this
     build — see docs/m0_verification.md).
     """
-    import subprocess
     import tempfile
 
     if not cmd:
@@ -72,20 +72,98 @@ def resolve_binary_path_android(cmd):
     return tmp.name
 
 
+def _linked_library_paths(binary_path):
+    """Best-effort discovery of a binary's dynamically linked libraries, so
+    the marker scan doesn't miss code that lives in a shared library rather
+    than the main executable. Confirmed necessary on this machine: a
+    from-source llama.cpp build with -DGGML_CPU_KLEIDIAI=ON puts every
+    KleidiAI symbol in libggml-cpu.dylib — the llama-cli executable itself
+    has zero KleidiAI strings. See revision_log.md Round 3. Returns [] on
+    any failure; never raises, never blocks a verdict on tool availability.
+    """
+    otool = shutil.which("otool")
+    if otool:
+        try:
+            out = subprocess.run([otool, "-L", binary_path], capture_output=True, text=True, timeout=10)
+        except (OSError, subprocess.TimeoutExpired):
+            return []
+        if out.returncode != 0:
+            return []
+        bin_dir = os.path.dirname(os.path.abspath(binary_path))
+        paths = []
+        for line in out.stdout.splitlines()[1:]:  # first line is the binary's own install name
+            token = line.strip().split(" (")[0].strip()
+            if not token:
+                continue
+            # @rpath/@loader_path/@executable_path aren't literal filesystem
+            # paths — resolving the full LC_RPATH chain is real work this
+            # doesn't need; a local CMake build's dylibs sit next to the
+            # executable in practice, which is the case that actually
+            # matters here (see docstring). Falls through to "unreadable,
+            # skip" via _scan_one if this guess is wrong.
+            if token.startswith(("@rpath/", "@loader_path/", "@executable_path/")):
+                token = os.path.join(bin_dir, os.path.basename(token))
+            paths.append(token)
+        return paths
+
+    ldd = shutil.which("ldd")
+    if ldd:
+        try:
+            out = subprocess.run([ldd, binary_path], capture_output=True, text=True, timeout=10)
+        except (OSError, subprocess.TimeoutExpired):
+            return []
+        if out.returncode != 0:
+            return []
+        paths = []
+        for line in out.stdout.splitlines():
+            if "=>" in line:
+                candidate = line.split("=>", 1)[1].strip().split(" (")[0].strip()
+                if candidate:
+                    paths.append(candidate)
+        return paths
+
+    return []
+
+
 def scan_binary_for_markers(binary_path):
     """Returns (found: bool|None, matched: list[str]).
-    None means the binary couldn't be read — never reported as "absent".
+    None means neither the binary nor any of its linked libraries could be
+    read at all — never reported as "absent". Scans the binary itself AND
+    its dynamically linked libraries (best effort, see
+    _linked_library_paths) — a marker can live entirely in a shared library.
     """
     if not binary_path:
         return None, []
-    try:
-        with open(binary_path, "rb") as f:
-            data = f.read()
-    except OSError:
+
+    def _scan_one(path):
+        try:
+            with open(path, "rb") as f:
+                data = f.read()
+        except OSError:
+            return None  # unreadable, distinct from "readable, no match"
+        lowered = data.lower()
+        return [m for m in MARKERS if m.encode() in lowered]
+
+    any_readable = False
+    all_matched = []
+
+    main_matched = _scan_one(binary_path)
+    if main_matched is not None:
+        any_readable = True
+        all_matched.extend(main_matched)
+
+    if not all_matched:
+        for lib_path in _linked_library_paths(binary_path):
+            lib_matched = _scan_one(lib_path)
+            if lib_matched is not None:
+                any_readable = True
+                if lib_matched:
+                    all_matched.extend(lib_matched)
+                    break
+
+    if not any_readable:
         return None, []
-    lowered = data.lower()
-    matched = [m for m in MARKERS if m.encode() in lowered]
-    return (len(matched) > 0), matched
+    return (len(all_matched) > 0), all_matched
 
 
 def has_log_signature(text, signature=LOG_SIGNATURE):
