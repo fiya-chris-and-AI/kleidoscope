@@ -103,6 +103,13 @@ def build_parser():
         help="Rigoroser Lauf: 3 Messlaeufe pro Variante statt 1, damit Streuung (min/median/max) berechenbar ist. "
              "Ignoriert, wenn --runs explizit gesetzt ist. Prinzip 2 (<2 Min) gilt fuer den Default, nicht fuer --full.",
     )
+    p_run.add_argument(
+        "--compare-binary", metavar="PATH", default=None,
+        help="Vergleicht zwei BINARIES statt eines Env-Var-Umschalters auf einem Binary: das Kommando nach `--` "
+             "(Stock) gegen dieselbe Kommandozeile mit cmd[0] durch PATH ersetzt (z.B. eine mit "
+             "-DGGML_CPU_KLEIDIAI=ON gebaute llama-cli). Das ist der Vergleich, der ein echtes Delta liefern "
+             "kann -- ein Env-Var-Umschalter auf einem Binary ohne KleidiAI-Code vergleicht nichts mit nichts.",
+    )
     p_run.add_argument("cmd", nargs=argparse.REMAINDER, help="-- <Kommando, das gemessen werden soll>")
 
     from kleidoscope.runner.cli_run import cmd_run

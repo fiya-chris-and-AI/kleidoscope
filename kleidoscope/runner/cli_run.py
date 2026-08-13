@@ -1,7 +1,7 @@
 import sys
 
 from kleidoscope.report.generator import render_json, render_markdown
-from kleidoscope.runner.session import run_session
+from kleidoscope.runner.session import run_binary_compare_session, run_session
 
 
 def _strip_leading_separator(cmd):
@@ -26,13 +26,29 @@ def cmd_run(args):
     user_cmd = _strip_leading_separator(args.cmd)
     runs = _resolve_runs(args)
     try:
-        data = run_session(
-            preset=args.preset,
-            device=args.device,
-            user_cmd=user_cmd,
-            runs=runs,
-            on_progress=_progress_printer,
-        )
+        if args.compare_binary:
+            if not user_cmd:
+                print(
+                    "Fehler: --compare-binary braucht ein Stock-Kommando nach `--`, "
+                    "z.B. `-- llama-cli -m modell.gguf -p \"...\"`.",
+                    file=sys.stderr,
+                )
+                return 1
+            data = run_binary_compare_session(
+                device=args.device,
+                stock_cmd=user_cmd,
+                compare_binary=args.compare_binary,
+                runs=runs,
+                on_progress=_progress_printer,
+            )
+        else:
+            data = run_session(
+                preset=args.preset,
+                device=args.device,
+                user_cmd=user_cmd,
+                runs=runs,
+                on_progress=_progress_printer,
+            )
     except ValueError as exc:
         print(f"Fehler: {exc}", file=sys.stderr)
         return 1

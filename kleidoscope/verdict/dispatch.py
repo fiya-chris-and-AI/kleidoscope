@@ -307,3 +307,62 @@ def determine_verdict(hw_feature_available, binary_has_marker, log_signature_fou
             "Pfad ist im Binary vorhanden, aber weder Log-Signatur noch A/B-Differenz bestaetigen aktive Nutzung."
         )
     return VERDICT_AVAILABLE_UNUSED, contradictions, confirmations
+
+
+VERDICT_BINARY_DIFFERENCE = "KleidiAI-Binary zeigt einen echten Unterschied"
+VERDICT_BINARY_NO_DIFFERENCE = "kein messbarer Unterschied trotz kompiliertem KleidiAI-Pfad"
+VERDICT_BINARY_PREMISE_BROKEN = "Vergleichsvoraussetzung nicht erfuellt"
+
+
+def binary_compare_verdict(stock_has_marker, kleidiai_has_marker, metric_diffs):
+    """For a stock-binary-vs-KleidiAI-binary comparison — not an env-var
+    toggle on one binary (see determine_verdict), so there's no single
+    dispatch True/False question the same way. Both binaries' marker status
+    is verified up front (not assumed) — comparing GGML_KLEIDIAI_SME=0/1 on
+    a binary that has no KleidiAI code either way measures nothing against
+    nothing, exactly the mistake this function's caller exists to avoid.
+
+    Returns (verdict, contradictions, confirmations) — same shape as
+    determine_verdict() so report/generator.py needs no special case.
+    "Contradictions" here means the comparison's premise itself is broken
+    (wrong marker status found); a genuine measured speedup is the expected,
+    sought-after result and goes under "confirmations," not
+    "contradictions" — it isn't evidence conflicting with anything.
+    """
+    contradictions = []
+    confirmations = []
+
+    if stock_has_marker is not False or kleidiai_has_marker is not True:
+        contradictions.append(
+            f"Vergleichsvoraussetzung nicht bestaetigt: Stock-Binary-Marker={stock_has_marker}, "
+            f"KleidiAI-Binary-Marker={kleidiai_has_marker} (erwartet: False / True). Der folgende "
+            "A/B-Vergleich misst dann nicht, was der Name verspricht — Binary-Scan pruefen."
+        )
+        return VERDICT_BINARY_PREMISE_BROKEN, contradictions, confirmations
+
+    any_real = False
+    for label, diff in (metric_diffs or {}).items():
+        if not diff.get("computable"):
+            confirmations.append(f"{label}: nicht auswertbar ({diff.get('reason', 'keine Daten')}).")
+            continue
+        if diff.get("ranges_overlap") is None:
+            confirmations.append(
+                f"{label}: Streuung nicht bewertbar (n={diff['n_with']}/{diff['n_without']} pro Variante) "
+                "— fuer eine belastbare Aussage `--full` verwenden."
+            )
+        elif diff["real_difference"]:
+            any_real = True
+            direction = "schneller" if diff["delta_pct"] < 0 else "langsamer"
+            confirmations.append(
+                f"{label}: echter Unterschied gemessen — KleidiAI-Binary {direction} "
+                f"({diff['delta_pct']:+.1f}%, Streuungen ueberlappen NICHT, n={diff['n_with']}/{diff['n_without']})."
+            )
+        else:
+            confirmations.append(
+                f"{label}: kein messbarer Unterschied (Streuungen ueberlappen, "
+                f"n={diff['n_with']}/{diff['n_without']}) — der kompilierte Pfad zeigt bei dieser Metrik "
+                "keine Wirkung."
+            )
+
+    verdict = VERDICT_BINARY_DIFFERENCE if any_real else VERDICT_BINARY_NO_DIFFERENCE
+    return verdict, contradictions, confirmations
