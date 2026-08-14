@@ -24,8 +24,8 @@ _REQUIRED_BARE_FLAGS = ["--no-warmup", "--single-turn", "--simple-io", "--perf"]
 
 def _find_default_model():
     """Picks the SMALLEST .gguf in cwd when auto-detecting, not alphabetically
-    first — serves the fast-by-default path (Prinzip 2) when a working
-    directory happens to have both a small test model and a large one.
+    first — keeps the default path fast when a working directory happens to
+    have both a small test model and a large one.
     """
     matches = glob.glob("*.gguf")
     if not matches:

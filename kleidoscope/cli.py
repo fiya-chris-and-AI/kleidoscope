@@ -1,9 +1,9 @@
 """Kleidoscope CLI entry point.
 
 Usage:
-    python3 kleidoscope probe [--device android]
-    python3 kleidoscope run --preset llama-cpp -- <cmd...>
-    python3 kleidoscope run --device android --preset llama-cpp -- <cmd...>
+    python3 -m kleidoscope probe [--device android]
+    python3 -m kleidoscope run --preset llama-cpp -- <cmd...>
+    python3 -m kleidoscope run --device android --preset llama-cpp -- <cmd...>
 """
 import argparse
 import os
@@ -101,7 +101,8 @@ def build_parser():
     p_run.add_argument(
         "--full", action="store_true",
         help="Rigoroser Lauf: 3 Messlaeufe pro Variante statt 1, damit Streuung (min/median/max) berechenbar ist. "
-             "Ignoriert, wenn --runs explizit gesetzt ist. Prinzip 2 (<2 Min) gilt fuer den Default, nicht fuer --full.",
+             "Ignoriert, wenn --runs explizit gesetzt ist. Der schnelle <2-Minuten-Anspruch gilt fuer den Default, "
+             "nicht fuer --full — --full ist explizit der rigorose, langsamere Pfad.",
     )
     p_run.add_argument(
         "--compare-binary", metavar="PATH", default=None,

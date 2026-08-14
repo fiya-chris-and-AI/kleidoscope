@@ -34,8 +34,9 @@ def run_verdict_only(device, cmd):
     and the hardware fingerprint, never on which model gets loaded, so this
     completes in well under a second. This is what a live Cold Open + Reveal
     should use — the full A/B `run` has a multi-minute floor against a
-    multi-GB model (see project_brief.md Todesursachen-Status), which this
-    sidesteps entirely for the demo's most important beat.
+    multi-GB model (model load time alone dominates the first run of any
+    real GGUF), which this sidesteps entirely for the demo's most important
+    beat.
     """
     fingerprint = probe(device=device)
 
@@ -126,6 +127,17 @@ def _metric_values(parsed_list, extractor):
     return [v for v in (extractor(p) for p in parsed_list) if v is not None]
 
 
+def _energy_per_token_values(energy_list, parsed_list):
+    return [
+        v
+        for v in (
+            _energy_per_token(joules, p)
+            for (joules, _reason, _coverage), p in zip(energy_list, parsed_list)
+        )
+        if v is not None
+    ]
+
+
 def _run_interleaved(variants, device, timeout, runs, on_progress):
     """variants: list of (label, cmd, env_overrides) — cmd and/or env_overrides
     may differ per variant (env-var toggle on one binary, or two different
@@ -138,8 +150,7 @@ def _run_interleaved(variants, device, timeout, runs, on_progress):
     --full run) — whichever variant runs second inherits that drift
     systematically, not randomly. Re-randomizing the pair order each round
     (rather than a fixed A-B-A-B alternation) additionally guards against
-    periodic effects an exact alternation wouldn't catch. See
-    project_brief.md Todesursachen-Status / revision_log.md Round 3.
+    periodic effects an exact alternation wouldn't catch.
 
     Returns (variant_outcomes, variant_energy), each {label: [...]}.
     """
@@ -151,7 +162,7 @@ def _run_interleaved(variants, device, timeout, runs, on_progress):
                 lambda: run_once(cmd, env_overrides, timeout=timeout, device=device)
             )
         outcome = run_once(cmd, env_overrides, timeout=timeout, device=device)
-        return outcome, None, "keine Energie-Sampler-Implementierung fuer diese Plattform"
+        return outcome, None, "keine Energie-Sampler-Implementierung fuer diese Plattform", None
 
     variant_outcomes = {label: [] for label, _, _ in variants}
     variant_energy = {label: [] for label, _, _ in variants}
@@ -169,14 +180,14 @@ def _run_interleaved(variants, device, timeout, runs, on_progress):
         for label, cmd, env_overrides in round_order:
             if on_progress:
                 on_progress(label, round_i + 1, runs + 1, False)
-            outcome, joules, reason = _do_one_run(cmd, env_overrides)
+            outcome, joules, reason, coverage = _do_one_run(cmd, env_overrides)
             variant_outcomes[label].append(outcome)
-            variant_energy[label].append((joules, reason))
+            variant_energy[label].append((joules, reason, coverage))
 
     return variant_outcomes, variant_energy
 
 
-def _compute_sanity(labels, variant_outcomes, parse_fn, runs):
+def _compute_sanity(labels, variant_outcomes, variant_energy, parse_fn, runs):
     planned_runs = runs * len(labels)
     measured_runs = sum(len(variant_outcomes[label]) for label in labels)
     counted_tokens = 0
@@ -191,6 +202,21 @@ def _compute_sanity(labels, variant_outcomes, parse_fn, runs):
                 counted_tokens += p["prefill_tokens"] + p["decode_tokens"]
             if p.get("runtime_total_tokens") is not None:
                 runtime_tokens += p["runtime_total_tokens"]
+
+    # Energy sample coverage (macOS chunked sampler only — see energy/macos.py):
+    # sums sampled_s vs wall_s across every run that reported a coverage record,
+    # so a systematic gap (chunk-boundary process-start overhead) shows up here
+    # instead of being smoothed into the J/token figures.
+    sampled_s_total = 0.0
+    wall_s_total = 0.0
+    coverage_runs = 0
+    for label in labels:
+        for _joules, _reason, coverage in variant_energy.get(label, []):
+            if coverage is not None:
+                coverage_runs += 1
+                sampled_s_total += coverage["sampled_s"]
+                wall_s_total += coverage["wall_s"]
+
     return {
         "planned_runs": planned_runs,
         "measured_runs": measured_runs,
@@ -198,6 +224,9 @@ def _compute_sanity(labels, variant_outcomes, parse_fn, runs):
         "counted_tokens": counted_tokens,
         "runtime_reported_tokens": runtime_tokens,
         "runs_per_variant": runs,
+        "energy_coverage_runs": coverage_runs,
+        "energy_sampled_s": sampled_s_total,
+        "energy_wall_s": wall_s_total,
     }
 
 
@@ -209,16 +238,9 @@ def _summarize_variant(outcomes, energy_list, parse_fn):
     decode_vals = _metric_values(parsed_list, _decode_ms_per_token)
     decode_tps_vals = _metric_values(parsed_list, _decode_tokens_per_s)
 
-    energy_values = [j for j, _ in energy_list if j is not None]
-    energy_reason = next((r for _, r in energy_list if r is not None), None)
-    energy_per_tok_vals = [
-        v
-        for v in (
-            _energy_per_token(joules, p)
-            for (joules, _reason), p in zip(energy_list, parsed_list)
-        )
-        if v is not None
-    ]
+    energy_values = [j for j, _, _ in energy_list if j is not None]
+    energy_reason = next((r for _, r, _ in energy_list if r is not None), None)
+    energy_per_tok_vals = _energy_per_token_values(energy_list, parsed_list)
 
     return {
         "prefill_ms_per_token": dispersion(prefill_vals),
@@ -279,6 +301,10 @@ def run_session(preset, device, user_cmd, runs=1, timeout=180, on_progress=None)
             _metric_values(with_parsed, _decode_ms_per_token),
             _metric_values(without_parsed, _decode_ms_per_token),
         ),
+        "J/Tok (gesamt)": ab_diff_for_metric(
+            _energy_per_token_values(variant_energy[with_label], with_parsed),
+            _energy_per_token_values(variant_energy[without_label], without_parsed),
+        ),
     }
 
     sme2_available = fingerprint["features"].get("SME2")
@@ -295,7 +321,7 @@ def run_session(preset, device, user_cmd, runs=1, timeout=180, on_progress=None)
         v.pop("_prefill_vals", None)
         v.pop("_decode_vals", None)
 
-    sanity = _compute_sanity(labels, variant_outcomes, parse_fn, runs)
+    sanity = _compute_sanity(labels, variant_outcomes, variant_energy, parse_fn, runs)
 
     if pulled_binary_path:
         import os
@@ -364,6 +390,10 @@ def run_binary_compare_session(device, stock_cmd, compare_binary, runs=3, timeou
             _metric_values(kleidiai_parsed, _decode_ms_per_token),
             _metric_values(stock_parsed, _decode_ms_per_token),
         ),
+        "J/Tok (gesamt)": ab_diff_for_metric(
+            _energy_per_token_values(variant_energy[kleidiai_label], kleidiai_parsed),
+            _energy_per_token_values(variant_energy[stock_label], stock_parsed),
+        ),
     }
 
     verdict, contradictions, confirmations = binary_compare_verdict(
@@ -377,7 +407,7 @@ def run_binary_compare_session(device, stock_cmd, compare_binary, runs=3, timeou
         v.pop("_prefill_vals", None)
         v.pop("_decode_vals", None)
 
-    sanity = _compute_sanity(labels, variant_outcomes, parse_fn, runs)
+    sanity = _compute_sanity(labels, variant_outcomes, variant_energy, parse_fn, runs)
 
     return build_report_data(
         fingerprint,

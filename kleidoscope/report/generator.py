@@ -4,15 +4,15 @@ Known, disclosed limitation: energy is sampled as one total-run number
 (prefill+decode combined), not split by phase — the power sampler runs
 alongside the whole subprocess and can't be cleanly correlated to the
 prefill/decode boundary inside it without guessing a timestamp offset,
-which Prinzip 1 (measure, never estimate) rules out. Every energy value in
+and measuring rather than estimating rules that out. Every energy value in
 the report is therefore explicitly labeled "gesamt" (combined) rather than
 presented as a prefill/decode split. See README Methodik section.
 
 Every per-run metric (prefill/decode/energy) is a dispersion dict —
 {n, median, min, max, computable} from verdict.dispatch.dispersion() — never
 a bare float. A point estimate from a handful of runs without a spread
-figure next to it is not defensible for a measurement tool; see
-revision_log.md Round 2.
+figure next to it is not defensible for a measurement tool: a single number
+invites treating run-to-run noise as a real result.
 """
 import json
 
@@ -172,6 +172,21 @@ def render_markdown(data):
         f"- Gezaehlte Token (Kleidoscope, Prefill+Decode): {s['counted_tokens']} "
         f"| Runtime-gemeldete Token: {s['runtime_reported_tokens']} | {tok_ok}"
     )
+    coverage_runs = s.get("energy_coverage_runs", 0)
+    if coverage_runs:
+        sampled_s = s["energy_sampled_s"]
+        wall_s = s["energy_wall_s"]
+        gap_pct = (1 - sampled_s / wall_s) * 100 if wall_s else 0.0
+        # Chunk boundaries cost ~50-100ms of unsampled process-start time each
+        # (see energy/macos.py) — 15% is a generous margin above that expected
+        # cost, not a hard spec; a bigger gap signals something is actually
+        # wrong (chunks failing, hanging, or too short) rather than normal
+        # sampling overhead, so it's flagged instead of smoothed away.
+        coverage_ok = "OK" if gap_pct <= 15 else "Abweichung"
+        lines.append(
+            f"- Energie-Sample-Abdeckung: {sampled_s:.1f}s erfasst | {wall_s:.1f}s Laufzeit "
+            f"({gap_pct:.0f}% Luecke ueber {coverage_runs} Laeufe) | {coverage_ok}"
+        )
     lines.append("")
     return "\n".join(lines) + "\n"
 

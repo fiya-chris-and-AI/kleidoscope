@@ -29,8 +29,9 @@ class RunOutcome:
     def ok(self):
         """False for anything that isn't a clean, complete exit — a failed run
         must never be silently treated as a legitimate zero-token measurement.
-        See Examiner findings on the Sanity-Row previously reporting "OK" for
-        runs that never executed at all.
+        A crashed or timed-out run has no tokens to report, and counting it as
+        a normal zero-token sample would quietly understate the real failure
+        rate instead of surfacing it.
         """
         return self.returncode == 0 and not self.timed_out
 

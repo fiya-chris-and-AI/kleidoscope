@@ -7,8 +7,10 @@ independent pieces of evidence?
   3. A/B diff plausibility     — did toggling GGML_KLEIDIAI_SME actually change
                                   decode throughput by more than noise?
 
-Contradictions between these three are surfaced, never smoothed over —
-see project_brief.md Prinzip 1 and Messmethodik-Vertrag #3.
+Contradictions between these three are surfaced, never smoothed over: this
+tool's entire value is that its verdict can be checked against the raw
+evidence, so silently picking a winner among conflicting signals would
+defeat the point of measuring at all.
 """
 import os
 import shutil
@@ -78,8 +80,10 @@ def _linked_library_paths(binary_path):
     than the main executable. Confirmed necessary on this machine: a
     from-source llama.cpp build with -DGGML_CPU_KLEIDIAI=ON puts every
     KleidiAI symbol in libggml-cpu.dylib — the llama-cli executable itself
-    has zero KleidiAI strings. See revision_log.md Round 3. Returns [] on
-    any failure; never raises, never blocks a verdict on tool availability.
+    has zero KleidiAI strings. Scanning only the main executable would
+    therefore report "no KleidiAI" on a binary that actually has it
+    compiled in. Returns [] on any failure; never raises, never blocks a
+    verdict on tool availability.
     """
     otool = shutil.which("otool")
     if otool:
@@ -198,9 +202,9 @@ def ab_diff_for_metric(with_values, without_values, threshold_pct=8.0):
     alone. With n≤3 samples, two medians can differ by 20%+ purely from
     run-to-run noise; only a difference where the two variants' observed
     ranges don't even overlap is treated as a real (if still small-n,
-    non-significance-tested) difference. This directly replaces an earlier
-    version of this function that flagged noise as a "contradiction" without
-    checking dispersion at all — see revision_log.md Round 2.
+    non-significance-tested) difference. Flagging every nonzero delta
+    between two medians as a "contradiction" would report run-to-run noise
+    as a finding on almost every invocation at this sample size.
     """
     if not with_values or not without_values:
         return {"computable": False, "reason": "keine geparsten Werte fuer eine oder beide Varianten"}
@@ -228,6 +232,7 @@ def ab_diff_for_metric(with_values, without_values, threshold_pct=8.0):
         "n_without": len(without_values),
         "ranges_overlap": ranges_overlap,
         "real_difference": real_difference,
+        "threshold_pct": threshold_pct,
     }
 
 
@@ -265,6 +270,13 @@ def determine_verdict(hw_feature_available, binary_has_marker, log_signature_fou
                     f"A/B-Lauf zeigt einen Unterschied bei {label} ({diff['delta_pct']:+.1f}%, Streuungen "
                     f"ueberlappen NICHT, n={diff['n_with']}/{diff['n_without']}), {direction_note} "
                     "— Ursache ungeklaert, nicht geglaettet."
+                )
+            elif diff["ranges_overlap"] is False:
+                confirmations.append(
+                    f"{label}: Streuungen getrennt, aber die Differenz ({diff['delta_pct']:+.1f}%) liegt unter "
+                    f"der Schwelle von {diff['threshold_pct']:.0f}%, ab der wir bei n={diff['n_with']}/"
+                    f"{diff['n_without']} von einem belastbaren Unterschied sprechen — der Umschalter zeigt hier "
+                    "keinen belastbaren Effekt."
                 )
             else:
                 confirmations.append(
@@ -314,6 +326,16 @@ VERDICT_BINARY_NO_DIFFERENCE = "kein messbarer Unterschied trotz kompiliertem Kl
 VERDICT_BINARY_PREMISE_BROKEN = "Vergleichsvoraussetzung nicht erfuellt"
 
 
+def _direction_word(label, delta_pct):
+    """"schneller"/"langsamer" (faster/slower) is a lie for an energy metric
+    — a lower J/Tok is more efficient, not faster. Direction wording must
+    match what the metric actually measures.
+    """
+    if "J/Tok" in label or "J/Lauf" in label:
+        return "sparsamer" if delta_pct < 0 else "verbrauchsintensiver"
+    return "schneller" if delta_pct < 0 else "langsamer"
+
+
 def binary_compare_verdict(stock_has_marker, kleidiai_has_marker, metric_diffs):
     """For a stock-binary-vs-KleidiAI-binary comparison — not an env-var
     toggle on one binary (see determine_verdict), so there's no single
@@ -352,10 +374,16 @@ def binary_compare_verdict(stock_has_marker, kleidiai_has_marker, metric_diffs):
             )
         elif diff["real_difference"]:
             any_real = True
-            direction = "schneller" if diff["delta_pct"] < 0 else "langsamer"
+            direction = _direction_word(label, diff["delta_pct"])
             confirmations.append(
                 f"{label}: echter Unterschied gemessen — KleidiAI-Binary {direction} "
                 f"({diff['delta_pct']:+.1f}%, Streuungen ueberlappen NICHT, n={diff['n_with']}/{diff['n_without']})."
+            )
+        elif diff.get("ranges_overlap") is False:
+            confirmations.append(
+                f"{label}: Streuungen getrennt, aber die Differenz ({diff['delta_pct']:+.1f}%) liegt unter "
+                f"der Schwelle von {diff['threshold_pct']:.0f}%, ab der wir bei n={diff['n_with']}/"
+                f"{diff['n_without']} von einem belastbaren Unterschied sprechen."
             )
         else:
             confirmations.append(

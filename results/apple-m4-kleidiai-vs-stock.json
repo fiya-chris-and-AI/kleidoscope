@@ -1,0 +1,128 @@
+{
+  "device": {
+    "label": "Apple M4",
+    "platform": "macos",
+    "features": {
+      "SME": true,
+      "SME2": true,
+      "SME2p1": false,
+      "I8MM": true,
+      "DotProd": true,
+      "BF16": true,
+      "FP16": true
+    },
+    "extra": {
+      "sme_max_svl_b": 64
+    },
+    "source": "sysctl"
+  },
+  "command": [
+    "Stock:",
+    "llama-cli",
+    "-m",
+    "/Users/chris/Projekte/hackathons/Arm-Create/kleidoscope/.models/Llama-3.2-3B-Instruct-Q4_0.gguf",
+    "-p",
+    "Explain in a few sentences what makes Arm's CPU architecture different from x86.",
+    "-n",
+    "200",
+    "-ngl",
+    "0",
+    "--no-warmup",
+    "--single-turn",
+    "--simple-io",
+    "--perf",
+    "-lv",
+    "3",
+    "| KleidiAI:",
+    "/Users/chris/Projekte/hackathons/Arm-Create/kleidoscope/.build/llama.cpp/build/bin/llama-cli",
+    "-m",
+    "/Users/chris/Projekte/hackathons/Arm-Create/kleidoscope/.models/Llama-3.2-3B-Instruct-Q4_0.gguf",
+    "-p",
+    "Explain in a few sentences what makes Arm's CPU architecture different from x86.",
+    "-n",
+    "200",
+    "-ngl",
+    "0",
+    "--no-warmup",
+    "--single-turn",
+    "--simple-io",
+    "--perf",
+    "-lv",
+    "3"
+  ],
+  "verdict": "KleidiAI-Binary zeigt einen echten Unterschied",
+  "contradictions": [],
+  "confirmations": [
+    "Prefill ms/Tok: echter Unterschied gemessen — KleidiAI-Binary schneller (-9.4%, Streuungen ueberlappen NICHT, n=3/3).",
+    "Decode ms/Tok: echter Unterschied gemessen — KleidiAI-Binary schneller (-11.5%, Streuungen ueberlappen NICHT, n=3/3)."
+  ],
+  "variants": {
+    "Stock-Binary (kein KleidiAI kompiliert)": {
+      "prefill_ms_per_token": {
+        "n": 3,
+        "median": 20.83076923076923,
+        "min": 19.94326923076923,
+        "max": 31.318076923076923,
+        "computable": true
+      },
+      "decode_ms_per_token": {
+        "n": 3,
+        "median": 67.73934065934066,
+        "min": 61.48308411214953,
+        "max": 91.35925531914894,
+        "computable": true
+      },
+      "decode_tokens_per_s": {
+        "n": 3,
+        "median": 14.762470231722116,
+        "min": 10.94579850182294,
+        "max": 16.264636272570982,
+        "computable": true
+      },
+      "energy_j_total_per_run": null,
+      "j_per_token_total": null,
+      "energy_unavailable_reason": "powermetrics lieferte keine auswertbaren Power-Samples",
+      "failed_runs": 0,
+      "total_runs": 3,
+      "failure_reason": null
+    },
+    "KleidiAI-Binary (-DGGML_CPU_KLEIDIAI=ON)": {
+      "prefill_ms_per_token": {
+        "n": 3,
+        "median": 18.872884615384613,
+        "min": 17.370192307692307,
+        "max": 19.45423076923077,
+        "computable": true
+      },
+      "decode_ms_per_token": {
+        "n": 3,
+        "median": 59.963055555555556,
+        "min": 56.59807339449541,
+        "max": 60.28057471264368,
+        "computable": true
+      },
+      "decode_tokens_per_s": {
+        "n": 3,
+        "median": 16.676935335183238,
+        "min": 16.58909200462969,
+        "max": 17.668445938607825,
+        "computable": true
+      },
+      "energy_j_total_per_run": null,
+      "j_per_token_total": null,
+      "energy_unavailable_reason": "powermetrics lieferte keine auswertbaren Power-Samples",
+      "failed_runs": 0,
+      "total_runs": 3,
+      "failure_reason": null
+    }
+  },
+  "sanity": {
+    "planned_runs": 6,
+    "measured_runs": 6,
+    "failed_runs": 0,
+    "counted_tokens": 908,
+    "runtime_reported_tokens": 908,
+    "runs_per_variant": 3
+  },
+  "fix_line": null
+}

@@ -12,8 +12,8 @@ check whether it happened. The officially documented verification path is a
 a rumor with a line number.
 
 ```
-$ python3 kleidoscope verdict -- llama-cli
-$ python3 kleidoscope run --preset llama-cpp -- llama-cli -m your-model.gguf -p "..."
+$ python3 -m kleidoscope verdict -- llama-cli
+$ python3 -m kleidoscope run --preset llama-cpp -- llama-cli -m your-model.gguf -p "..."
 ```
 
 ## Two minutes to your first result
@@ -37,9 +37,10 @@ hardware, never on which model you load. `verdict` needs `cmd[0]` (e.g.
 `llama-cli`) to exist on PATH; it does not need `-m` or any model file.
 
 **`run`, on the other hand, is measuring actual inference, and that is NOT a
-two-minute operation against a real multi-GB GGUF model** (Prinzip 1 applies
-to this README too — this used to overclaim "two minutes" for `run` as well,
-and got corrected once actually measured). `llama-cli` has no persistent
+two-minute operation against a real multi-GB GGUF model** (this README used
+to overclaim "two minutes" for `run` as well, and got corrected once
+actually measured — the same measure-don't-assume standard the tool holds
+itself to applies to its own docs). `llama-cli` has no persistent
 server mode, so it reloads the entire model from disk on every invocation.
 Measured on this project's own Apple M4 build machine: ~25–50s of pure
 model-load time per invocation against the demo's 1.9GB model, before any
@@ -96,8 +97,7 @@ answered from three independent pieces of evidence, not one:
    own min–max, not a flat percentage on two averages — a 20%+ gap between
    two 3-run medians is well within noise for a timing measurement, and
    treating it as a real difference without checking dispersion first was
-   an actual bug an earlier version of this tool had (see
-   `revision_log.md` Round 2).
+   an actual bug an earlier version of this tool had.
 
 The verdict line is one of:
 
@@ -141,8 +141,8 @@ as its own explicit line rather than silently absorbed into "no news."
 - **Warmup:** the first run of every environment variant is discarded
   before any averaging. This absorbs cold-cache/JIT-style effects the model
   loader itself has.
-- **Runs:** 1 per variant by default (target: stay under ~2 minutes,
-  Prinzip 2) — at n=1 there is no spread to report, and the report says so
+- **Runs:** 1 per variant by default (target: stay under ~2 minutes)
+  — at n=1 there is no spread to report, and the report says so
   explicitly rather than showing a number that looks as solid as a 3-run
   median. Pass `--full` for 3 runs per variant, or `--runs N` for any
   specific count. Every table cell is `median (min–max, n=N)`.
@@ -201,7 +201,8 @@ but the tool doesn't get to assert that without evidence, so it stays listed
 as open. This replaced an earlier version of this same report where the
 underlying comparison logic didn't check dispersion at all and flagged
 swings as large as +151% purely from comparing two medians — a real bug,
-not a hardware quirk; see `revision_log.md` Round 2 for the fix.
+not a hardware quirk, fixed by adding the range-overlap check described
+above.
 
 ## Architecture
 

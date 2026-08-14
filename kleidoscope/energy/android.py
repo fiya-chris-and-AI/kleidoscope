@@ -8,7 +8,7 @@ Known limitation, disclosed rather than silently absorbed: if the device is
 on charge during the run, `current_now` reflects charging current, not
 inference power draw, and the result would be meaningless — so this module
 refuses to measure while charging rather than report a misleading Joule
-value (Prinzip 1: measure, never claim).
+value (measure, never claim).
 
 Not live-tested with real Android hardware during this build session (no
 device connected — see docs/m0_verification.md). The unavailable/degraded
@@ -86,11 +86,14 @@ def energy_sampling_available():
 
 def measure_energy_j(run_fn, sample_interval_s=0.3):
     """run_fn: zero-arg callable performing the measured work.
-    Returns (result, joules_or_None, unavailable_reason_or_None).
+    Returns (result, joules_or_None, unavailable_reason_or_None, coverage).
+    coverage is always None here — sampling runs continuously on one
+    thread for the whole call (no chunk gaps to report), unlike the macOS
+    backend's finite-chunk design (see energy/macos.py).
     """
     available, reason = energy_sampling_available()
     if not available:
-        return run_fn(), None, reason
+        return run_fn(), None, reason, None
 
     samples = []
     stop_event = threading.Event()
@@ -115,10 +118,10 @@ def measure_energy_j(run_fn, sample_interval_s=0.3):
         thread.join(timeout=sample_interval_s * 2 + 2)
 
     if len(samples) < 2:
-        return result, None, "zu wenige Power-Samples waehrend des Laufs (Lauf kuerzer als das Sample-Intervall)"
+        return result, None, "zu wenige Power-Samples waehrend des Laufs (Lauf kuerzer als das Sample-Intervall)", None
 
     joules = 0.0
     for (t0, p0), (t1, p1) in zip(samples, samples[1:]):
         joules += (p0 + p1) / 2.0 * (t1 - t0)
 
-    return result, joules, None
+    return result, joules, None, None
