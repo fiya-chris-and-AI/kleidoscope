@@ -107,9 +107,8 @@ in flight when the run ends and is discarded (2.2s lost) →
 **Not yet re-measured against real `sudo`.** The modeled figure above is
 arithmetic, not a live sample, and this tool doesn't get to call a number
 verified until it's actually been measured — that standard applies to this
-document as much as to the tool itself. Live coverage number from the next
-full `sudo` run:
-
-> _TODO — fill in after the next `--full`/`--compare-binary` run: samples,
-> sampled_s, wall_s, and the resulting coverage percentage from the
-> Sanity-Row._
+document as much as to the tool itself. Nicht live verifiziert — der
+Wiederholungslauf fiel dem Scope-Cut zum Opfer, der eingecheckte Report
+(`results/apple-m4-kleidiai-on-vs-off.md`) stammt von der Vorgaengerversion
+des Samplers (fixe 1s-Haeppchen, gemessene 45% Luecke), nicht vom
+Doubling-Backoff oben.

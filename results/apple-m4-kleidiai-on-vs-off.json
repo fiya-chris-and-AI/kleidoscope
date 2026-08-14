@@ -1,0 +1,155 @@
+{
+  "device": {
+    "label": "Apple M4",
+    "platform": "macos",
+    "features": {
+      "SME": true,
+      "SME2": true,
+      "SME2p1": false,
+      "I8MM": true,
+      "DotProd": true,
+      "BF16": true,
+      "FP16": true
+    },
+    "extra": {
+      "sme_max_svl_b": 64
+    },
+    "source": "sysctl"
+  },
+  "command": [
+    "Stock:",
+    "/Users/chris/Projekte/hackathons/Arm-Create/kleidoscope/.build/llama.cpp/build-nokleidi/bin/llama-cli",
+    "-m",
+    "/Users/chris/Projekte/hackathons/Arm-Create/kleidoscope/.models/Llama-3.2-3B-Instruct-Q4_0.gguf",
+    "-p",
+    "Explain in a few sentences what makes Arm's CPU architecture different from x86.",
+    "-n",
+    "200",
+    "-ngl",
+    "0",
+    "--no-warmup",
+    "--single-turn",
+    "--simple-io",
+    "--perf",
+    "-lv",
+    "3",
+    "| KleidiAI:",
+    "/Users/chris/Projekte/hackathons/Arm-Create/kleidoscope/.build/llama.cpp/build/bin/llama-cli",
+    "-m",
+    "/Users/chris/Projekte/hackathons/Arm-Create/kleidoscope/.models/Llama-3.2-3B-Instruct-Q4_0.gguf",
+    "-p",
+    "Explain in a few sentences what makes Arm's CPU architecture different from x86.",
+    "-n",
+    "200",
+    "-ngl",
+    "0",
+    "--no-warmup",
+    "--single-turn",
+    "--simple-io",
+    "--perf",
+    "-lv",
+    "3"
+  ],
+  "verdict": "kein messbarer Unterschied trotz kompiliertem KleidiAI-Pfad",
+  "contradictions": [],
+  "confirmations": [
+    "Prefill ms/Tok: kein messbarer Unterschied (Streuungen ueberlappen, n=3/3) — der kompilierte Pfad zeigt bei dieser Metrik keine Wirkung.",
+    "Decode ms/Tok: kein messbarer Unterschied (Streuungen ueberlappen, n=3/3) — der kompilierte Pfad zeigt bei dieser Metrik keine Wirkung."
+  ],
+  "variants": {
+    "Stock-Binary (kein KleidiAI kompiliert)": {
+      "prefill_ms_per_token": {
+        "n": 3,
+        "median": 16.492115384615385,
+        "min": 16.168653846153845,
+        "max": 19.649807692307693,
+        "computable": true
+      },
+      "decode_ms_per_token": {
+        "n": 3,
+        "median": 49.98693069306931,
+        "min": 48.64420168067227,
+        "max": 50.39622222222222,
+        "computable": true
+      },
+      "decode_tokens_per_s": {
+        "n": 3,
+        "median": 20.00522908958381,
+        "min": 19.842757173156716,
+        "max": 20.557434708550854,
+        "computable": true
+      },
+      "energy_j_total_per_run": {
+        "n": 3,
+        "median": 69.48867740927219,
+        "min": 68.09021237748885,
+        "max": 75.18774226247007,
+        "computable": true
+      },
+      "j_per_token_total": {
+        "n": 3,
+        "median": 0.45417436215210577,
+        "min": 0.4396943991957314,
+        "max": 0.4795085378696398,
+        "computable": true
+      },
+      "energy_unavailable_reason": null,
+      "failed_runs": 0,
+      "total_runs": 3,
+      "failure_reason": null
+    },
+    "KleidiAI-Binary (-DGGML_CPU_KLEIDIAI=ON)": {
+      "prefill_ms_per_token": {
+        "n": 3,
+        "median": 16.876538461538463,
+        "min": 16.007884615384615,
+        "max": 17.447884615384616,
+        "computable": true
+      },
+      "decode_ms_per_token": {
+        "n": 3,
+        "median": 52.649277108433736,
+        "min": 52.095802469135805,
+        "max": 52.86537735849056,
+        "computable": true
+      },
+      "decode_tokens_per_s": {
+        "n": 3,
+        "median": 18.99361311154285,
+        "min": 18.915972040051894,
+        "max": 19.19540447797979,
+        "computable": true
+      },
+      "energy_j_total_per_run": {
+        "n": 3,
+        "median": 74.95317053440003,
+        "min": 72.64493634761996,
+        "max": 80.78317846312503,
+        "computable": true
+      },
+      "j_per_token_total": {
+        "n": 3,
+        "median": 0.5381106396119997,
+        "min": 0.5112859396400318,
+        "max": 0.5635576731909777,
+        "computable": true
+      },
+      "energy_unavailable_reason": null,
+      "failed_runs": 0,
+      "total_runs": 3,
+      "failure_reason": null
+    }
+  },
+  "sanity": {
+    "planned_runs": 6,
+    "measured_runs": 6,
+    "failed_runs": 0,
+    "counted_tokens": 892,
+    "runtime_reported_tokens": 892,
+    "runs_per_variant": 3,
+    "energy_coverage_runs": 6,
+    "energy_sampled_s": 57.0,
+    "energy_wall_s": 104.10647716699998
+  },
+  "fix_line": null
+}

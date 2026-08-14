@@ -177,32 +177,33 @@ as its own explicit line rather than silently absorbed into "no news."
 
 ## Reference results
 
-Checked-in reports from real devices — every number in this table traces
-back to a committed report file, not a claim. All runs use the demo model
-(`Llama-3.2-3B-Instruct-Q4_0.gguf`) and the fixed demo prompt.
+Checked-in reports from real devices — every number below traces back to a
+committed report file, not a claim.
 
-Generated with `--full` (3 runs per variant) so every cell carries a real
-min–max spread, not a single-sample point estimate.
+Three Apple M4 reports exist, each answering a different question — reading
+them as one continuous "M4 result" would overclaim:
 
-| Device | ISA highlight | Verdikt | Decode ms/Tok (ohne / mit, median [min–max]) | Report |
-|---|---|---|---|---|
-| Apple M4 (macOS) | `FEAT_SME2=1`, SVL=64B | verfuegbar, aber ungenutzt | 106.7 [99.7–146.7] / 95.6 [95.2–97.3] | [results/apple-m4.md](results/apple-m4.md) · [.json](results/apple-m4.json) |
-| Android (ohne SME2) | pending — needs a connected device | | | |
-| Neoverse N1 (Hetzner CAX, optional) | pending — nice-to-have, not v1 | | | |
+| Report | Compares | What it actually answers |
+|---|---|---|
+| [results/apple-m4.md](results/apple-m4.md) ([.json](results/apple-m4.json)) | `GGML_KLEIDIAI_SME=0/1` on a binary **without** compiled-in KleidiAI code | Nothing — the toggle can't switch a code path that isn't there. Kept as a worked example of the tool correctly reporting a null result. |
+| [results/apple-m4-kleidiai-vs-stock.md](results/apple-m4-kleidiai-vs-stock.md) ([.json](results/apple-m4-kleidiai-vs-stock.json)) | Homebrew binary vs. a from-source build | Confounded: two different llama.cpp source states and two compiler patch levels differ at once. Valid as "what changes if you build it yourself" — **not** as evidence about KleidiAI specifically. |
+| [results/apple-m4-kleidiai-on-vs-off.md](results/apple-m4-kleidiai-on-vs-off.md) ([.json](results/apple-m4-kleidiai-on-vs-off.json)) | OFF-build vs. ON-build, **same source tree, same compiler** | The only comparison of the three where `-DGGML_CPU_KLEIDIAI` is the sole varying axis. |
 
-The Apple M4 run above resolves cleanly once dispersion is accounted for:
-**Prefill** shows genuinely overlapping ranges between the two env variants
-— explicitly reported as a **Bestaetigung** ("kein messbarer Unterschied...
-nachweislich wirkungslos"), consistent with the binary-scan verdict, not a
-contradiction of it. **Decode** shows a real (non-overlapping-range) ~10%
-difference, honestly flagged as an unresolved **Widerspruch** — small,
-plausibly system noise (thermal/scheduling) rather than an actual code path,
-but the tool doesn't get to assert that without evidence, so it stays listed
-as open. This replaced an earlier version of this same report where the
-underlying comparison logic didn't check dispersion at all and flagged
-swings as large as +151% purely from comparing two medians — a real bug,
-not a hardware quirk, fixed by adding the range-overlap check described
-above.
+Device ladder — depth varies per device, and that's disclosed rather than
+flattened into one table shape:
+
+| Device | ISA | Verdikt | Tiefe |
+|---|---|---|---|
+| Apple M4 (macOS) | `FEAT_SME2=1`, SVL=64B | verfuegbar, aber ungenutzt | volle A/B-Messung inkl. J/Token |
+| T Phone 3 (Android, `parrot`) | DotProd ja, SME2 nein, I8MM nein | kein SME2-Pfad vorhanden | Fingerprint only — no on-device inference run was performed within the hackathon window. |
+
+**Methodik-Hinweis (Energie):** die J/Token-Zahlen in
+`apple-m4-kleidiai-on-vs-off.md` stammen aus der Vorgaenger-Version des
+Energie-Samplers (durchgehende 1s-Haeppchen, ~45% Sampling-Luecke zwischen
+den Haeppchen). Der aktuelle Sampler (Doubling-Backoff, kleinere Luecke)
+ist seitdem im Code, aber es wurde kein Report damit neu erzeugt — die
+J/Token-Werte oben sind real gemessen, aber mit dem aelteren, luecken-
+reicheren Sampler.
 
 ## Architecture
 
